@@ -107,8 +107,9 @@ release pad 16
 release pad 19
 release pad 23
 """
-    frames = run(binary, card, "j106-playback", select_part(0) + """button 0
-button 0
+    frames = run(binary, card, "j106-playback", select_part(0) + """button Left
+encoder -99
+encoder 1
 button 1
 encoder 3
 button 6
@@ -144,7 +145,7 @@ release pad 12
         expected = {f"Synth {part + 1} ({synth})", "Synth Parameters 1/2"}
         if part == 0:
             expected.update(("Synth 2 (OBER)", "Synth 3 (CHIP)"))
-            for label, y in (("CHIP", 44), ("MINI", 94), ("OBER", 144)):
+            for label, y in (("CHIP", 44), ("MINI", 144), ("OBER", 194)):
                 check_badge(card / "MINI.bmp", label, 11, y, 80, 28, striped=label != "CHIP")
         if missing := expected - frames:
             raise AssertionError(f"Missing Instrument picker or synth editor labels: {missing}")

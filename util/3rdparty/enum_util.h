@@ -47,7 +47,11 @@ template<typename T, int Value>
 constexpr bool isEnumeratorValid()
 {
     constexpr std::string_view token = extractValueToken<T, static_cast<T>(Value)>();
-    return !token.empty() && token.find('(') == std::string_view::npos;
+    // Clang qualifies valid private enums with "(anonymous namespace)::".
+    // Unnamed values are cast expressions beginning with '(' instead.
+    constexpr std::string_view anonymousScope = "(anonymous namespace)::";
+    return !token.empty() &&
+           (token.front() != '(' || token.substr(0, anonymousScope.size()) == anonymousScope);
 }
 
 template<typename T, int Current, int Limit>

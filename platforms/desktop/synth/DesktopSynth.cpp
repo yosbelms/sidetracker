@@ -381,6 +381,10 @@ class DesktopSynth final : public Synth
         return ids;
     }
 
+    // Desktop engines are registered from compiled code at startup.
+    PluginRescanResult rescanPlugins() override { return {}; }
+    bool finishPluginReload(int) override { return false; }
+
     bool supportsRandomizePatch(int id) override
     {
         return id == *InstrumentTypeId::kChiptuneSynth;

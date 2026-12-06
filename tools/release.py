@@ -68,6 +68,12 @@ def verify_archive(path, version):
             firmware = bundle.read(name)
             if not firmware.startswith(b":") or firmware != bundle.read(f"SD/Firmware/{name}"):
                 raise ValueError(f"Invalid or mismatched firmware: {name}")
+        for engine in ("CHIP", "OXIDE", "MINI", "OBER", "J106"):
+            if not bundle.getinfo(f"SD/System/Synths/{engine}.psyn").file_size:
+                raise ValueError(f"Empty synth plugin: {engine}")
+        marker = ROOT / "sd-card/System/version.txt"
+        if bundle.read("SD/System/version.txt") != marker.read_bytes():
+            raise ValueError("Archive contains the wrong SD content version")
         for folder, suffix in (("Themes", ".json"), ("Fonts", ".ptfont")):
             for source in (ROOT / folder.lower()).glob(f"*{suffix}"):
                 if bundle.read(f"SD/System/{folder}/{source.name}") != source.read_bytes():
@@ -123,6 +129,11 @@ def wait_for_release(repo, tag, commit, archive_name):
             previous_status = message
         time.sleep(45)
     raise RuntimeError(f"Timed out waiting for {tag}; check GitHub Actions")
+
+
+def verify_release_notes(published, notes):
+    if notes.strip() not in (published.get("body") or ""):
+        raise ValueError("Published release notes do not include the supplied notes")
 
 
 def verify_download(asset, version):
@@ -187,6 +198,7 @@ def release(args):
         run("git", "push", "--atomic", "origin", "HEAD:refs/heads/main", ref)
 
     published, asset = wait_for_release(repo[1], tag, commit, archive_name)
+    verify_release_notes(published, notes_file.read_text())
     verify_download(asset, args.version)
     print(published["html_url"], flush=True)
     print(asset["browser_download_url"], flush=True)

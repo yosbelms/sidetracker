@@ -78,6 +78,7 @@ wait 300
 def check(binary, card, name):
     (card / "System/Themes").mkdir(parents=True)
     shutil.copy(ROOT / "themes" / f"{name}.json", card / "System/Themes")
+    shutil.copy(ROOT / "sd-card/System/version.txt", card / "System/version.txt")
     script = OPEN_THEME + "button Down\n" * 3 + "button 7\n"
     (card / "System/Fonts").mkdir(parents=True)
     shutil.copy(ROOT / "fonts" / f"{name}.ptfont", card / "System/Fonts")
