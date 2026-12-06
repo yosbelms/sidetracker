@@ -7,19 +7,19 @@ BUILD_TAG    ?= $(shell git -C "$(VER_ROOT_DIR)" rev-parse --short=7 HEAD 2>/dev
 # Original Tracker (MK66)
 ORIGINAL_VER_MAJOR := 0
 ORIGINAL_VER_MINOR := 0
-ORIGINAL_VER_PATCH := 13
+ORIGINAL_VER_PATCH := 14
 ORIGINAL_VER_BETA  := false
 
 # Tracker+ (IMX)
 PLUS_VER_MAJOR     := 0
 PLUS_VER_MINOR     := 0
-PLUS_VER_PATCH     := 13
+PLUS_VER_PATCH     := 14
 PLUS_VER_BETA      := false
 
 # Tracker Mini (IMX)
 MINI_VER_MAJOR     := 0
 MINI_VER_MINOR     := 0
-MINI_VER_PATCH     := 13
+MINI_VER_PATCH     := 14
 MINI_VER_BETA      := false
 
 ORIGINAL_BETA_SUFFIX := $(if $(filter true,$(ORIGINAL_VER_BETA)),b,)
