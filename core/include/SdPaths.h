@@ -12,6 +12,9 @@ constexpr const char* kPrimarySystemRootRel = "System";
 constexpr const char* kFallbackSystemRootRel = ".system";
 constexpr const char* kLegacyConfigFilePath = "/trackerConfig";
 
+// Bump only when /System/ SD content gets breaking or notable additions (YYYYMMDD).
+constexpr uint32_t kExpectedSdContentVersion = 20261202;
+
 // Resolves and caches the active system root ("/System" or "/.system").
 // Priority: /System -> /.system -> create /System.
 const char* systemRoot(FileSystem* fs);
@@ -41,6 +44,10 @@ std::string synthSamplesDir(FileSystem* fs);
 std::string themesDir(FileSystem* fs);
 std::string textDir(FileSystem* fs);
 std::string configFilePath(FileSystem* fs);
+std::string versionFile(FileSystem* fs);
+
+// Returns true if /System/version.txt exists and meets kExpectedSdContentVersion.
+bool isSystemContentCurrent(FileSystem* fs);
 
 } // namespace SdPaths
 

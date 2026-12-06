@@ -82,7 +82,14 @@ jobs:
           rm gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
 
       - name: Check version configuration
-        run: make version
+        run: |
+          make version
+          if [[ "${{ github.ref }}" == refs/tags/v* ]] && [[ "${{ github.ref_name }}" != *b ]] && [[ "${{ github.ref_name }}" != *beta* ]]; then
+            if grep -Eq '^[A-Z]+_VER_BETA[[:space:]]*:=[[:space:]]*true([[:space:]]|$)' version.mk; then
+              echo "::error::Release tag ${{ github.ref_name }} cannot be published while *_VER_BETA is set to true in version.mk. Set *_VER_BETA := false before tagging a stable release."
+              exit 1
+            fi
+          fi
 
       - name: Fetch pinned GPL preset sources
         if: startsWith(github.ref, 'refs/tags/v')

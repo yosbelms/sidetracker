@@ -20,6 +20,7 @@ class cInfoViewer : public ModuleBase
     ~cInfoViewer() {}
 
     static bool isImageFile(const char* name);
+    static bool isAnsiFile(const char* name);
     static bool isTextFile(const char* name);
     static bool isViewableFile(const char* name);
 
@@ -33,6 +34,7 @@ class cInfoViewer : public ModuleBase
         kNone = 0,
         kImage,
         kText,
+        kAnsi,
     };
 
     void scanSiblingFiles();
@@ -43,6 +45,7 @@ class cInfoViewer : public ModuleBase
     void closeViewer();
 
     PageType getCurrentFileType() const;
+    bool isScrollablePage() const;
 
     char titleText[64]{};
     char scrollStatusText[24]{};
@@ -60,11 +63,19 @@ class cInfoViewer : public ModuleBase
     int filesCount = 0;
     char** siblingFiles = nullptr;
 
-    // Scrollable text state (backed by externalRamScratchBuff)
+    // Scrollable text / ANSI state (backed by externalRamScratchBuff)
     char* textFileBuf = nullptr;
     uint32_t* lineOffsets = nullptr;
     int totalTextLines = 0;
     int scrollLine = 0;
+
+    // ANSI/CP437 SD-font renderer state (0 B permanent SDRAM)
+    int ansiBlittedScroll = -1;
+    const char* ansiLoadedFont = nullptr;
+    uint8_t ansiRingHead = 0;
+    uint8_t ansiCols = 80;
+    bool ansiActive = false;
+    bool ansiNeedsBlit = false;
 
     uint8_t refreshImageState = 0;
 
@@ -73,6 +84,9 @@ class cInfoViewer : public ModuleBase
     ModuleBase* returnModule = nullptr;
 
   private:
+    bool loadAnsiFont(const char* sauceFontName);
+    void blitAnsiViewport();
+    void updateAnsiScrollLabel();
     void buildLineIndex();
     void refreshTextWindow();
     void updateActionButtons();

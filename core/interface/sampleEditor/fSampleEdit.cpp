@@ -1276,7 +1276,7 @@ void cSampleEditor::refreshSpectrum()
         GP.processSpectrum(&spectrumParams[1], &zoom, &spectrumData[1]);
     }
 
-    showSpectrum();
+    resizeWaveform();
 }
 
 void cSampleEditor::refreshPlayhead()

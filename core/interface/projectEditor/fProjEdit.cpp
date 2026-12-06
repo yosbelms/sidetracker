@@ -19,7 +19,9 @@
 #include "core/interface.h"
 #include "fileBrowser/GlobalFileBrowser.h"
 #include "fileManager/FileManagerModule.h"
+#include "fileManager/FileOpsWorker.h"
 #include "fileManager.h"
+#include "infoViewer/infoViewer.h"
 
 #include "Platform.h"
 #include "config.h"
@@ -218,6 +220,31 @@ void cProjectEditor::update()
         showDefaultScreen();
         ip->unblockAllInputs();
         newFileManager.clearStatus();
+
+        if (managerStatus == fmLoadEnd)
+        {
+            char projectDir[PATCH_SIZE]{};
+            newFileManager.getCurrentProjectPathWithName(projectDir, sizeof(projectDir));
+            FileSystem* fs = newFileManager.getFileSystem();
+            if (fs != nullptr && projectDir[0] != '\0')
+            {
+                char nfoPath[kMaxFilePathLen + 1]{};
+                char markerPath[kMaxFilePathLen + 1]{};
+                if (FileOpsWorker::joinPath(projectDir, "project.nfo", nfoPath, sizeof(nfoPath)) &&
+                    FileOpsWorker::joinPath(projectDir, "nforead", markerPath, sizeof(markerPath)) &&
+                    fs->exists(nfoPath) && !fs->exists(markerPath))
+                {
+                    auto [isOpen, markerFile] =
+                      fs->openFile(markerPath, FileSystem::FileOpenMode::kWriteCreateNew);
+                    if (isOpen && markerFile != nullptr)
+                    {
+                        fs->closeFile(markerFile);
+                    }
+                    infoViewer.openFile(projectDir, "project.nfo", this);
+                    return;
+                }
+            }
+        }
     }
 
     if (refreshCover)

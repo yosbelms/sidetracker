@@ -81,6 +81,15 @@ void refreshThemeAndFontMenuOptions()
     setupDispTheme.ptrText = ThemeManager::getThemeNames();
     setupDispFont.count = ThemeManager::getFontCount();
     setupDispFont.ptrText = ThemeManager::getFontNames();
+
+    if (mtConfig.general.theme >= setupDispTheme.count)
+    {
+        mtConfig.general.theme = 0;
+    }
+    if (mtConfig.general.font >= setupDispFont.count)
+    {
+        mtConfig.general.font = 0;
+    }
 }
 
 const strItemTypeListTextWithAction setupPadsBrightness{ &mtConfig.general.padsBrightness, 3, brightness, setPadsBrightness };
@@ -309,13 +318,11 @@ cMenuItem melUsbAudio(menuUsb,
 //==================================================================================================================================================================
 // Credits & Info
 
-const strItemTypeActionButton creditsSetup{ openCreditsAction, nullptr };
-
 cMenuItem melOpenCredits(menuCredits,
                          "About",
                          nullptr,
-                         menuTypeItemActionButton,
-                         &creditsSetup);
+                         menuItemTypeEmpty,
+                         nullptr);
 
 
 //==================================================================================================================================================================
@@ -402,6 +409,7 @@ void cConfigEditor::createConfigMenu()
 
 void cConfigEditor::hideConfigMenu()
 {
+    inlineInfoShown = 0;
 
     display.setControlHide(configLabel);
 
@@ -454,7 +462,8 @@ void cConfigEditor::loadConfigTextList(strItemTypeListText* itemSetup)
     changeLabelText(7, "Apply");
     changeLabelText(6, "Cancel");
 
-    showConfigList4(2, *itemSetup->value, itemSetup->count, (char**)itemSetup->ptrText);
+    uint8_t start = (*itemSetup->value < itemSetup->count) ? *itemSetup->value : 0;
+    showConfigList4(2, start, itemSetup->count, (char**)itemSetup->ptrText);
 }
 
 void cConfigEditor::loadConfigValuesList(strItemTypeListValues* itemSetup)
@@ -603,7 +612,7 @@ void cConfigEditor::refreshConfigMenu()
     assert(menuBase.getSelectedItem() < menuBase.getCount());
     changeLabelText(0, menuBase.getNames()[menuBase.getSelectedItem()]);
 
-    if (menuBase.getSelChild()->type == menuTypeGroup)
+    if (menuBase.getSelChild()->type == menuTypeGroup && activeSubmenu != &menuCredits)
     {
         assert(menuBase.getSelChild()->getSelectedItem() < menuBase.getSelChild()->getCount());
         changeLabelText(
@@ -619,9 +628,6 @@ void cConfigEditor::refreshConfigMenu()
     {
         if (activeSubmenu == &menuCredits)
         {
-            changeLabelText(3, "");
-            changeLabelText(6, "");
-            changeLabelText(7, "");
             showInlineInfoPanel();
             display.synchronizeRefresh();
             return;

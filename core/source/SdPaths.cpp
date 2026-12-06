@@ -1,4 +1,6 @@
 #include "SdPaths.h"
+#include "SdTextFile.h"
+#include <cstdlib>
 
 namespace SdPaths
 {
@@ -174,6 +176,28 @@ std::string textDir(FileSystem* fs)
 std::string configFilePath(FileSystem* fs)
 {
     return std::string(systemRoot(fs)) + "/trackerConfig";
+}
+
+std::string versionFile(FileSystem* fs)
+{
+    return std::string(systemRoot(fs)) + "/version.txt";
+}
+
+bool isSystemContentCurrent(FileSystem* fs)
+{
+    if (fs == nullptr || !fs->isSdCardInserted())
+    {
+        return true;
+    }
+
+    std::string path = versionFile(fs);
+    alignas(4) char buf[16]{};
+    if (!SdTextFile::readAll(fs, path.c_str(), buf, sizeof(buf)))
+    {
+        return false;
+    }
+
+    return std::atoi(buf) >= static_cast<int>(kExpectedSdContentVersion);
 }
 
 } // namespace SdPaths

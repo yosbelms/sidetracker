@@ -35,7 +35,7 @@ J106 uses independent DSP, with [FM-106 1.02](https://github.com/PatttF/fm-106/t
 8. [Patch Metadata, Curves, Macros & UI Layout Reference](#8-patch-metadata-curves-macros--ui-layout-reference)
 9. [DSP Utilities & Value Formatters](#9-dsp-utilities--value-formatters)
 10. [Real-Time Audio, CPU & Memory Guidelines](#10-real-time-audio-cpu--memory-guidelines)
-11. [Reference Implementations (`chip.cpp` & `simple_sine.c`)](#11-reference-implementations-chipcpp--simple_sinec)
+11. [Reference Implementations (`chip.cpp`, `oxide.cpp` & `simple_sine.c`)](#11-reference-implementations-chipcpp-oxidecpp--simple_sinec)
 
 ---
 
@@ -69,7 +69,7 @@ All synthesizer engines in `tracker-ce` (built-in factory engines `ACD`, `FAT`, 
 ```
 
 ### Key Architectural Facts
-* **Zero Firmware Changes Needed:** Drop any compiled `MYENGINE.psyn` onto the SD card under `/System/Synths/`. `PsynLoader` ([`synth/source/synths/PsynLoader.h`](../synth/source/synths/PsynLoader.h), [`PsynLoader.cpp`](../synth/source/synths/PsynLoader.cpp)) discovers `.psyn` headers automatically at boot and [`SynthEditor`](../core/interface/instrumentEditor/SynthEditor.cpp) populates the model selector dynamically from `synth->getSynthTypes()`.
+* **Zero Firmware Changes Needed:** Drop any compiled `MYENGINE.psyn` onto the SD card under `/System/Synths/`. `PsynLoader` ([`synth/source/synths/PsynLoader.h`](../synth/source/synths/PsynLoader.h), [`PsynLoader.cpp`](../synth/source/synths/PsynLoader.cpp)) discovers `.psyn` headers automatically at boot, [`Synth`](../core/synth/Synth.cpp) sorts all available engines alphabetically by name in the model selector (`SynthEditor`), and project loading restores each part's engine by its deterministic `rawTypeId` from the workspace `.patch` so adding, removing, or reordering `.psyn` files never breaks saved projects.
 * **Dedicated Synth SDRAM Pool (`PSYN_RAM_POOL_SIZE`):** Defined in [`core/source/mtStructs.h`](../core/source/mtStructs.h) — see [`docs/memory_map.md`](memory_map.md#4-synthesizer-sdram-pool-psyn_ram_pool_size--imx) for exact pool, arena, boot-preload, and shared `SamplePool` capacities:
   * **`.psyn` Executable & Heap Arena (`PsynLoader::kArenaSize`):** Holds relocated plugin code, `.rodata`, `.data`, `.bss`, `.init_array` constructors, per-engine `slot_alloc` allocations, and `load_wav_file` buffers. Boot preloading caches engines up to `kMaxPreloadBytes`; remaining `.psyn` plugins load lazily when selected, with **LRU eviction** of inactive engines when headroom is needed.
   * **Synth `SamplePool` (`initSamplePool(...)`):** Shared reference-counted SDRAM pool for engine `SampleSlot` assets (custom sample-based `.psyn` engines) with content deduplication across instruments and patches.
@@ -422,12 +422,15 @@ The Tracker Patch Editor displays a **2x6 grid of tiles**: the **top 6 tiles** c
 
 ---
 
-## 11. Reference Implementations (`chip.cpp` & `simple_sine.c`)
+## 11. Reference Implementations (`chip.cpp`, `oxide.cpp` & `simple_sine.c`)
 
-Study both reference plugins included in `synth-plugin-sdk/`:
+Study all three reference plugins included in `synth-plugin-sdk/`:
 
 * **C++20 Production Example (`CHIP`)**: [`synth-plugin-sdk/engines/chip.cpp`](../synth-plugin-sdk/engines/chip.cpp)
   * Uses `sdk::CustomSynthVoice<ChiptuneSynthVoice, ChipParamId>` and exports via `PSYN_REGISTER_CPP_VOICE(polysynth::ChiptuneSynthVoice)`.
   * Implements 8 synthesis models (`2A03 Pulse`, `SID Saw/Tri`, `Noise / LFSR`, `FM Bell`, `Super Square`, `Zap / Laser`, `Arp Chord`, `Chip Drum`), dynamic voice count switching (`Mono` / `Legato` / `Poly` via `invalidatesOtherMetadata = true`), 5 Patch Editor sections, and 6 default macros.
+* **C++20 Sample-Slot & Nonlinear DSP Example (`OXIDE`)**: [`synth-plugin-sdk/engines/oxide.cpp`](../synth-plugin-sdk/engines/oxide.cpp)
+  * Packaged with `--has-sample-slots 1` (`synth-plugin-sdk/build/OXIDE.psyn`, installable to `/Synths/OXIDE.psyn` or `/System/Synths/OXIDE.psyn` with user `.wav` samples placed in `/System/Synths/Samples/OXIDE/`).
+  * Demonstrates `metadata.sampleSlots` (`Tape Sample`) with safe bounds checking and an internal dark-pad fallback when unloaded, division-free 4-point Hermite fractional sample interpolation with dual-rate tape Wow & Flutter and Glide, pre-filter `Sub / Ring` and `Pre-Noise`, nonlinear Tape Bias slew-rate limiting + asymmetric preamp saturation, a ZDF Sallen-Key LP/BP morphable filter with diode feedback clipping, `Key Track`, and `Rail Sag`, independent inverse-envelope `Tape Dust` and `Bit / SR Crush` stages, and full Amp & Filter ADSR envelopes across 6 Tracker pages.
 * **Pure C ABI Example (`Simple Sine`)**: [`synth-plugin-sdk/examples/simple_sine.c`](../synth-plugin-sdk/examples/simple_sine.c)
   * Demonstrates raw `PsynPluginApi`, `PsynHostApi` callbacks, and `psyn_plugin_entry()` without C++ runtime dependencies.

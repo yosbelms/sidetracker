@@ -104,6 +104,16 @@ class Synth
 
     virtual std::vector<int> getInstrumentTypeIds() = 0;
 
+    struct PluginRescanResult
+    {
+        std::vector<int> addedTypeIds;
+        std::vector<int> updatedTypeIds;
+    };
+
+    virtual PluginRescanResult rescanPlugins() = 0;
+
+    virtual bool finishPluginReload(int instrumentTypeId) = 0;
+
     virtual bool supportsRandomizePatch(int instrumentTypeId) = 0;
 
     virtual bool randomizePatch(int instrumentTypeId, Patch& patch, uint32_t seed) = 0;

@@ -5,6 +5,7 @@
 #include "MidiAdapter.h"
 #include "SdPaths.h"
 #include "config.h"
+#include "util_string.h"
 
 #include "fileTransfer.h"
 
@@ -42,6 +43,39 @@
 
 __NOINIT(EXTERNAL_RAM) alignas(32) static uint8_t s_psynRamPool[PSYN_RAM_POOL_SIZE];
 static std::size_t s_psynRamPoolOffset = 0;
+
+namespace
+{
+int readWorkspacePatchTypeId(FileSystem* fs, const std::string& noExtFull);
+} // namespace
+
+static constexpr int kSynthTypeMaxId = *polysynth::InstrumentTypeId::kDelay;
+
+static void sortSynthTypesAlphabetically(polysynth::Synth* synthEngine,
+                                         std::vector<polysynth::InstrumentTypeId>& types)
+{
+    std::ranges::sort(types,
+                      [synthEngine](polysynth::InstrumentTypeId a, polysynth::InstrumentTypeId b)
+                      {
+                          const std::string nameA = synthEngine->getInstrumentName(*a);
+                          const std::string nameB = synthEngine->getInstrumentName(*b);
+                          const size_t minLen = std::min(nameA.size(), nameB.size());
+                          for (size_t i = 0; i < minLen; ++i)
+                          {
+                              const int ca = std::tolower(static_cast<unsigned char>(nameA[i]));
+                              const int cb = std::tolower(static_cast<unsigned char>(nameB[i]));
+                              if (ca != cb)
+                              {
+                                  return ca < cb;
+                              }
+                          }
+                          if (nameA.size() != nameB.size())
+                          {
+                              return nameA.size() < nameB.size();
+                          }
+                          return *a < *b;
+                      });
+}
 
 static const std::array kDefaultSettings = {
     SynthPartSettings{ .gainDb = Synth::kGainDefault,
@@ -139,24 +173,14 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
 
     synthTypes.clear();
     const auto availableIds = synth->getInstrumentTypeIds();
-    for (auto preferredId : kSynthTypes)
-    {
-        if (std::ranges::find(availableIds, *preferredId) != availableIds.end())
-        {
-            synthTypes.push_back(preferredId);
-        }
-    }
     for (int id : availableIds)
     {
-        if (id > 0 && id < *polysynth::InstrumentTypeId::kDelay)
+        if (id > 0 && id < kSynthTypeMaxId)
         {
-            auto typeId = static_cast<polysynth::InstrumentTypeId>(id);
-            if (std::ranges::find(synthTypes, typeId) == synthTypes.end())
-            {
-                synthTypes.push_back(typeId);
-            }
+            synthTypes.push_back(static_cast<polysynth::InstrumentTypeId>(id));
         }
     }
+    sortSynthTypesAlphabetically(synth.get(), synthTypes);
     if (synthTypes.empty())
     {
         synthTypes.push_back(static_cast<polysynth::InstrumentTypeId>(1));
@@ -188,6 +212,26 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
     }
 
     synth->setup(instruments, {}, nullptr, std::move(getTempo));
+
+    rebuildPluginTypes();
+
+    for (int part = 0; part < kSynthParts; part++)
+    {
+        Synth::initSynthPartSettings(part, mtProject.values.synthPart[part]);
+    }
+
+    updateToSettings(mtProject.values);
+}
+
+void Synth::rebuildPluginTypes()
+{
+    if (!synth || !filesystem || !patchStore)
+    {
+        return;
+    }
+
+    const auto availableIds = synth->getInstrumentTypeIds();
+    const std::string synthsDir = SdPaths::synthsDir(filesystem);
 
     // Populate Wave <-> Play/Tracker plugin mapping and metadata counts from /Synths/*.psyn headers.
     pluginTypes.clear();
@@ -258,8 +302,7 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
       "",
       [](const std::string& name)
       {
-          return name.size() > 5 &&
-                 strcasecmp(name.c_str() + name.size() - 5, ".psyn") == 0;
+          return name.size() > 5 && hasFileExtension(name.c_str(), "psyn");
       },
       std::nullopt);
 
@@ -346,13 +389,100 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
           .sampleSlotCount = counts.sampleSlotCount,
         });
     }
+}
 
-    for (int part = 0; part < kSynthParts; part++)
+void Synth::rescanPlugins()
+{
+    if (!synth || !filesystem || !patchStore)
     {
-        Synth::initSynthPartSettings(part, mtProject.values.synthPart[part]);
+        return;
     }
 
-    updateToSettings(mtProject.values);
+    auto rescan = synth->rescanPlugins();
+    if (rescan.addedTypeIds.empty() && rescan.updatedTypeIds.empty())
+    {
+        return;
+    }
+
+    // Complete hot-reload for any updated .psyn currently active on one or more synth parts.
+    for (int updatedId : rescan.updatedTypeIds)
+    {
+        std::array<bool, kSynthParts> partUsesUpdated{};
+        std::array<int, kSynthParts> savedVoiceCount{};
+        std::array<std::string, kSynthParts> savedPatchName{};
+        bool anyPartUsesUpdated = false;
+
+        for (int p = 0; p < kSynthParts; ++p)
+        {
+            if (parts[p].instrument && *parts[p].instrumentTypeId == updatedId)
+            {
+                partUsesUpdated[p] = true;
+                anyPartUsesUpdated = true;
+                silencePart(p);
+                savedVoiceCount[p] = parts[p].instrument->getVoiceCount();
+                savedPatchName[p] = parts[p].patchName;
+                parts[p].loading.store(true, std::memory_order_release);
+                DISABLE_AUDIO_INTERRUPTS();
+                parts[p].instrument->setVoiceCount(0);
+                ENABLE_AUDIO_INTERRUPTS();
+            }
+        }
+
+        if (anyPartUsesUpdated)
+        {
+            synth->finishPluginReload(updatedId);
+
+            for (int p = 0; p < kSynthParts; ++p)
+            {
+                if (!partUsesUpdated[p])
+                {
+                    continue;
+                }
+                ScopeExit clearLoading(
+                  [&part = parts[p]] { part.loading.store(false, std::memory_order_release); });
+
+                setPatch(p, patchStore->createPatch(updatedId), kInitPatchName);
+                const int newVoiceCount = std::min(savedVoiceCount[p], getMaxVoiceCount(p));
+                DISABLE_AUDIO_INTERRUPTS();
+                parts[p].instrument->assignPatch(parts[p].patch);
+                parts[p].instrument->setVoiceCount(newVoiceCount);
+                ENABLE_AUDIO_INTERRUPTS();
+
+                if (!savedPatchName[p].empty() && savedPatchName[p] != kInitPatchName)
+                {
+                    loadPatchFromWorkspace(p, savedPatchName[p]);
+                }
+            }
+        }
+    }
+
+    // Rebuild synthTypes alphabetically and re-sync active project part indices.
+    const auto availableIds = synth->getInstrumentTypeIds();
+    synthTypes.clear();
+    for (int id : availableIds)
+    {
+        if (id > 0 && id < kSynthTypeMaxId)
+        {
+            synthTypes.push_back(static_cast<polysynth::InstrumentTypeId>(id));
+        }
+    }
+    sortSynthTypesAlphabetically(synth.get(), synthTypes);
+    if (synthTypes.empty())
+    {
+        synthTypes.push_back(static_cast<polysynth::InstrumentTypeId>(1));
+    }
+
+    // If any part was on the removed "NONE" fallback (ID 1), move it to the first real engine.
+    for (int p = 0; p < kSynthParts; ++p)
+    {
+        if (std::ranges::find(availableIds, *parts[p].instrumentTypeId) == availableIds.end())
+        {
+            setInstrumentType(p, synthTypes.front());
+        }
+        mtProject.values.synthPart[p].synthType = modelSetting(getInstrumentTypeIdx(p));
+    }
+
+    rebuildPluginTypes();
 }
 
 ::Midi* Synth::getVirtualMidiPort()
@@ -592,6 +722,46 @@ void Synth::savePatchToWorkspace(int part)
 
 bool Synth::loadPatchFromWorkspace(int part, std::optional<std::string> overrideName)
 {
+    // Resolve the synth engine from the saved workspace .patch's instrumentTypeId so
+    // projects remain independent of synthTypes list ordering (even as .psyn plugins
+    // are added, removed, or sorted alphabetically).
+    std::string wsPatchPath = std::string(kWorkspaceFolder) + "/" + fmt::format("{}", part);
+    if (!wsPatchPath.empty() && wsPatchPath.front() != '/')
+    {
+        wsPatchPath.insert(wsPatchPath.begin(), '/');
+    }
+    const int savedTypeId = readWorkspacePatchTypeId(filesystem, wsPatchPath);
+    if (savedTypeId > 0)
+    {
+        polysynth::InstrumentTypeId resolvedId = parts[part].instrumentTypeId;
+        bool matched = false;
+        for (const auto& info : pluginTypes)
+        {
+            if (info.playTrackerTypeId == savedTypeId || info.waveTypeId == savedTypeId)
+            {
+                resolvedId = info.trackerTypeId;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched)
+        {
+            const auto candidate = static_cast<polysynth::InstrumentTypeId>(savedTypeId);
+            if (std::ranges::find(synthTypes, candidate) != synthTypes.end())
+            {
+                resolvedId = candidate;
+                matched = true;
+            }
+        }
+        if (matched && resolvedId != parts[part].instrumentTypeId)
+        {
+            const int prevVoiceCount = parts[part].instrument->getVoiceCount();
+            setInstrumentType(part, resolvedId);
+            setVoiceCount(part, prevVoiceCount);
+            mtProject.values.synthPart[part].synthType = modelSetting(getInstrumentTypeIdx(part));
+        }
+    }
+
     silencePart(part);
     parts[part].loading.store(true, std::memory_order_release);
     ScopeExit clearLoading(
@@ -1396,6 +1566,13 @@ PatchWireInfo inspectPatchWireFile(FileSystem* fs, const std::string& noExtFull)
         s_cachedWireInfo = info;
     }
     return info;
+}
+
+int readWorkspacePatchTypeId(FileSystem* fs, const std::string& noExtFull)
+{
+    clearPatchWireCache();
+    PatchWireInfo info = inspectPatchWireFile(fs, noExtFull);
+    return info.valid ? info.rawTypeId : 0;
 }
 
 bool sampleExistsOnSd(FileSystem* fs, const std::string& engineCode, const std::string& filePath)

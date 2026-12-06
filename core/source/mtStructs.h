@@ -38,7 +38,7 @@ const uint8_t PRODUCT_BETA = FW_VER_BETA;
 
 //=====================================================================
 const char firmwareVersionLabelFormat[] = "%d.%d.%d " FW_EDITION_NAME;
-const char firmwareVersionLabelFormatBeta[] = "%d.%d.%d " FW_EDITION_NAME " beta %d";
+const char firmwareVersionLabelFormatBeta[] = "%d.%d.%db " FW_EDITION_NAME;
 
 const uint8_t PROJECT_FILE_VERSION = 18;   // wersja struktury pliku projektu
 const uint8_t INSTRUMENT_FILE_VERSION = 9; // wersja struktury pliku instrumentu
@@ -69,7 +69,8 @@ const uint32_t EXTERAL_MEMORY_ADDRESS = 0x80000000;
 const uint32_t TOTAL_EXTERNAL_MEMORY = (64 * 1024 * 1024); // 64 MB
 const uint32_t PERF_FX_RESERVE_BYTES = 752 * 1024;
 const uint32_t PSYN_RAM_POOL_SIZE = 6 * 1024 * 1024;
-const uint32_t SAMPLE_MEMORY_SIZE = ((60 * 1024 - 64 - 96) * 1024)
+// Keep the upstream pattern/display/USB reservations and SideTracker's Perf FX arena.
+const uint32_t SAMPLE_MEMORY_SIZE = ((60 * 1024 - 64 - 96 - 32) * 1024)
     - PSYN_RAM_POOL_SIZE - PERF_FX_RESERVE_BYTES;
 #endif
 

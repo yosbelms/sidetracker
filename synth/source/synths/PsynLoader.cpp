@@ -192,6 +192,7 @@ struct PluginRecord
     bool hasVoiceTickIdle = false;
     bool hasRandomizePatch = false;
     bool metadataPrimedOnce = false;
+    bool hasContentHash = false;
     int index = -1;
     int typeId = 0;
     int pluginParamCount = -1;
@@ -203,6 +204,7 @@ struct PluginRecord
     const PsynPluginApi* pluginApi = nullptr;
     int activeVoices = 0;
     uint32_t lastUsedTick = 0;
+    uint32_t contentHash = 0;
 };
 
 bool isKnownStockIdleSleepSynth(const char* codeName)
@@ -404,6 +406,20 @@ void syncInstructionCache([[maybe_unused]] void* addr, [[maybe_unused]] size_t s
 #endif
 }
 
+void unloadPluginImage(PluginRecord& rec)
+{
+    if (rec.imageBase != nullptr)
+    {
+        s_arena.free(rec.imageBase);
+        rec.imageBase = nullptr;
+        rec.imageSize = 0;
+        rec.pluginApi = nullptr;
+    }
+    rec.hasContentHash = false;
+    rec.contentHash = 0;
+    s_arena.freeAllOwnedBy(rec.index);
+}
+
 bool evictOneIdlePlugin(const PluginRecord* exclude)
 {
     PluginRecord* victim = nullptr;
@@ -423,11 +439,7 @@ bool evictOneIdlePlugin(const PluginRecord* exclude)
     {
         return false;
     }
-    s_arena.free(victim->imageBase);
-    victim->imageBase = nullptr;
-    victim->imageSize = 0;
-    victim->pluginApi = nullptr;
-    s_arena.freeAllOwnedBy(victim->index);
+    unloadPluginImage(*victim);
     return true;
 }
 
@@ -1091,6 +1103,38 @@ const PsynHostApi s_hostApi = {
 // -----------------------------------------------------------------------------
 // .psyn Image Loader & Relocator
 // -----------------------------------------------------------------------------
+constexpr uint32_t kFnv1aOffsetBasis = 2166136261u;
+constexpr uint32_t kFnv1aPrime = 16777619u;
+
+uint32_t fnv1aUpdate(uint32_t hash, const uint8_t* data, size_t len)
+{
+    for (size_t i = 0; i < len; ++i)
+    {
+        hash ^= data[i];
+        hash *= kFnv1aPrime;
+    }
+    return hash;
+}
+
+bool equalsIgnoreCase(const char* a, const char* b)
+{
+    if (a == nullptr || b == nullptr)
+    {
+        return false;
+    }
+    while (*a != '\0' && *b != '\0')
+    {
+        if (std::tolower(static_cast<unsigned char>(*a)) !=
+            std::tolower(static_cast<unsigned char>(*b)))
+        {
+            return false;
+        }
+        ++a;
+        ++b;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
 std::optional<FileSystem::FileHandle> openPsynFile(FileSystem& fs, const char* filename)
 {
     std::string withSlash = std::string("/") + filename;
@@ -1100,6 +1144,42 @@ std::optional<FileSystem::FileHandle> openPsynFile(FileSystem& fs, const char* f
         return fh;
     }
     return fs.open(filename, FileSystem::OpenOptions::kNone);
+}
+
+std::optional<uint32_t> computePsynPayloadHash(FileSystem& fs,
+                                               const char* filename,
+                                               size_t payloadBytes)
+{
+    auto fhOpt = openPsynFile(fs, filename);
+    if (!fhOpt)
+    {
+        return std::nullopt;
+    }
+    FileSystem::FileHandle fh = *fhOpt;
+    ScopeExit closeGuard([&fs, fh]() { fs.close(fh); });
+
+    uint8_t hdrSkip[sizeof(PsynHeader)];
+    if (static_cast<size_t>(fs.read(fh, std::span<uint8_t>(hdrSkip, sizeof(PsynHeader)))) !=
+        sizeof(PsynHeader))
+    {
+        return std::nullopt;
+    }
+
+    uint32_t hash = kFnv1aOffsetBasis;
+    uint8_t buf[512];
+    size_t remaining = payloadBytes;
+    while (remaining > 0)
+    {
+        size_t chunk = std::min(remaining, sizeof(buf));
+        size_t got = static_cast<size_t>(fs.read(fh, std::span<uint8_t>(buf, chunk)));
+        if (got != chunk)
+        {
+            return std::nullopt;
+        }
+        hash = fnv1aUpdate(hash, buf, got);
+        remaining -= got;
+    }
+    return hash;
 }
 
 const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
@@ -1154,6 +1234,9 @@ const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
         s_arena.free(imageBase);
         return nullptr;
     }
+
+    // Hash unrelocated payload bytes so rescan() can detect in-place overwrites
+    const uint32_t payloadHash = fnv1aUpdate(kFnv1aOffsetBasis, imageBase, loadedSize);
 
     // Zero .bss
     if (rec.header.bss_size > 0)
@@ -1271,6 +1354,8 @@ const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
         rec.imageBase = imageBase;
         rec.imageSize = totalMemSize;
         rec.pluginApi = api;
+        rec.contentHash = payloadHash;
+        rec.hasContentHash = true;
 
         // Re-prime plugin-local static lookup tables (such as paramHandlers) that plugins
         // populate inside create_metadata() when an evicted plugin is reloaded directly
@@ -1867,6 +1952,91 @@ bool hasPsynExtension(std::string_view name)
            (std::tolower(static_cast<unsigned char>(ext[4])) == 'n');
 }
 
+bool readValidatedPsynHeader(FileSystem& synthsFs, const char* filename, PsynHeader& outHdr)
+{
+    auto fhOpt = openPsynFile(synthsFs, filename);
+    if (!fhOpt)
+    {
+        return false;
+    }
+    FileSystem::FileHandle fh = *fhOpt;
+    PsynHeader hdr{};
+    size_t bytesRead = static_cast<size_t>(
+      synthsFs.read(fh, std::span<uint8_t>(reinterpret_cast<uint8_t*>(&hdr), sizeof(hdr))));
+    synthsFs.close(fh);
+
+    if (bytesRead != sizeof(PsynHeader) || hdr.magic != PSYN_MAGIC ||
+        hdr.api_version != PSYN_API_VERSION || hdr.code_size == 0)
+    {
+        return false;
+    }
+
+    hdr.code_name[sizeof(hdr.code_name) - 1] = '\0';
+    hdr.display_name[sizeof(hdr.display_name) - 1] = '\0';
+    hdr.patch_folder[sizeof(hdr.patch_folder) - 1] = '\0';
+    outHdr = hdr;
+    return true;
+}
+
+void applyHeaderFields(PluginRecord& rec, const PsynHeader& hdr)
+{
+    rec.hasSampleSlots = ((hdr.flags & PSYN_FLAG_HAS_SAMPLE_SLOTS) != 0) ||
+                         (std::strcmp(hdr.code_name, "WAVS") == 0) ||
+                         (std::strcmp(hdr.code_name, "GRAIN") == 0) ||
+                         (std::strcmp(hdr.code_name, "DWA") == 0);
+    rec.supportsIdleSleep = ((hdr.flags & PSYN_FLAG_SUPPORTS_IDLE_SLEEP) != 0) ||
+                            isKnownStockIdleSleepSynth(hdr.code_name);
+    rec.hasVoiceTickIdle = ((hdr.flags & PSYN_FLAG_HAS_VOICE_TICK_IDLE) != 0);
+    rec.hasRandomizePatch = ((hdr.flags & PSYN_FLAG_HAS_RANDOMIZE_PATCH) != 0);
+    rec.header = hdr;
+    rec.pluginParamCount = -1;
+    rec.voiceSleepParamId = -1;
+    rec.metadataPrimedOnce = false;
+}
+
+void registerDescriptorForRecord(const PluginRecord& rec)
+{
+    SynthEngineDescriptor desc{};
+    desc.typeId = rec.typeId;
+    desc.codeName = rec.header.code_name;
+    desc.displayName =
+      rec.header.display_name[0] != '\0' ? rec.header.display_name : rec.header.code_name;
+    desc.patchFolder =
+      rec.header.patch_folder[0] != '\0' ? rec.header.patch_folder : rec.header.code_name;
+    desc.defaultVoices = rec.header.default_voices > 0 ? rec.header.default_voices : 4;
+    desc.maxVoices = rec.header.max_voices > 0 ? rec.header.max_voices : 8;
+    desc.createInstrumentType = nullptr;
+    registerSynthEngine(desc);
+}
+
+void applyHeaderUpdateToIdleRecord(PluginRecord& rec,
+                                   const PsynHeader& hdr,
+                                   InstrumentTypeRegistry& registry)
+{
+    unloadPluginImage(rec);
+    const bool nameChanged = (std::strcmp(rec.header.code_name, hdr.code_name) != 0);
+    applyHeaderFields(rec, hdr);
+    if (rec.hasSampleSlots)
+    {
+        ensurePluginSampleFolder(rec);
+    }
+    if (nameChanged)
+    {
+        registry.addInstrumentType(rec.typeId, createPsynInstrumentType(rec.index));
+    }
+    registerDescriptorForRecord(rec);
+}
+
+void maybePreloadPlugin(PluginRecord& rec)
+{
+    size_t needed = rec.header.code_size + rec.header.rodata_size + rec.header.data_size +
+                    rec.header.bss_size;
+    if (s_arena.usedBytes() + needed <= PsynLoader::kMaxPreloadBytes)
+    {
+        ensurePluginLoaded(rec);
+    }
+}
+
 } // namespace
 
 std::unique_ptr<InstrumentType> PsynLoader::createFallbackSynth()
@@ -2024,14 +2194,184 @@ void PsynLoader::scanAndRegister(FileSystem& synthsFs,
     // switching and preset browsing require zero SD card I/O.
     for (size_t i = 0; i < s_pluginCount; ++i)
     {
-        auto& rec = s_plugins[i];
-        size_t needed = rec.header.code_size + rec.header.rodata_size + rec.header.data_size +
-                        rec.header.bss_size;
-        if (s_arena.usedBytes() + needed <= kMaxPreloadBytes)
+        maybePreloadPlugin(s_plugins[i]);
+    }
+}
+
+PsynLoader::RescanResult PsynLoader::rescan(FileSystem& synthsFs,
+                                            InstrumentTypeRegistry& registry,
+                                            const Synth::Allocator& largeBuffersAlloc,
+                                            bool isWaveDevice)
+{
+    RescanResult result{};
+    s_synthsFs = &synthsFs;
+
+    if (!s_arena.isInitialized() && largeBuffersAlloc)
+    {
+        void* poolMem = largeBuffersAlloc(kArenaSize);
+        if (poolMem != nullptr)
         {
-            ensurePluginLoaded(rec);
+            s_arena.init(poolMem, kArenaSize);
         }
     }
+
+    synthsFs.createFolder("");
+
+    auto fileViews = synthsFs.listFiles(
+      "", [](const std::string& name) { return hasPsynExtension(name); }, std::nullopt);
+
+    std::vector<std::string> filenames;
+    filenames.reserve(fileViews.size());
+    for (auto sv : fileViews)
+    {
+        if (hasPsynExtension(sv))
+        {
+            filenames.emplace_back(sv);
+        }
+    }
+    std::ranges::sort(filenames);
+
+    const bool hadNoPluginsBefore = (s_pluginCount == 0);
+    bool replacedFallbackId1 = false;
+    int nextDynamicId = 100;
+
+    for (const auto& fname : filenames)
+    {
+        PsynHeader hdr{};
+        if (!readValidatedPsynHeader(synthsFs, fname.c_str(), hdr))
+        {
+            continue;
+        }
+
+        // Check if this .psyn filename is already registered
+        PluginRecord* existing = nullptr;
+        for (size_t i = 0; i < s_pluginCount; ++i)
+        {
+            if (s_plugins[i].valid && equalsIgnoreCase(s_plugins[i].filename, fname.c_str()))
+            {
+                existing = &s_plugins[i];
+                break;
+            }
+        }
+
+        if (existing != nullptr)
+        {
+            const bool headerChanged =
+              (std::memcmp(&existing->header, &hdr, sizeof(PsynHeader)) != 0);
+            bool payloadChanged = false;
+            if (!headerChanged && existing->imageBase != nullptr && existing->hasContentHash)
+            {
+                const size_t loadedSize = hdr.code_size + hdr.rodata_size + hdr.data_size;
+                auto diskHash = computePsynPayloadHash(synthsFs, fname.c_str(), loadedSize);
+                payloadChanged = (!diskHash.has_value() || *diskHash != existing->contentHash);
+            }
+
+            if (headerChanged || payloadChanged)
+            {
+                if (existing->activeVoices == 0)
+                {
+                    applyHeaderUpdateToIdleRecord(*existing, hdr, registry);
+                    maybePreloadPlugin(*existing);
+                }
+                result.updatedTypeIds.push_back(existing->typeId);
+            }
+            continue;
+        }
+
+        // Brand-new .psyn plugin discovered on SD card
+        int requestedId = isWaveDevice ? static_cast<int>(hdr.type_id_wave)
+                                       : static_cast<int>(hdr.type_id_play_tracker);
+        int assignedId = requestedId;
+
+        bool alreadyUsedByPlugin = false;
+        for (size_t i = 0; i < s_pluginCount; ++i)
+        {
+            if (s_plugins[i].typeId == assignedId)
+            {
+                alreadyUsedByPlugin = true;
+                break;
+            }
+        }
+
+        // Keep the same reserved IDs on hot rescan as on initial discovery.
+        const bool reservedId =
+          !isWaveDevice &&
+          ((assignedId == static_cast<int>(InstrumentTypeId::kMiniSynth) &&
+            std::strcmp(hdr.code_name, "MINI") != 0) ||
+           (assignedId == static_cast<int>(InstrumentTypeId::kOberSynth) &&
+            std::strcmp(hdr.code_name, "OBER") != 0) ||
+           (assignedId == static_cast<int>(InstrumentTypeId::kJ106Synth) &&
+            std::strcmp(hdr.code_name, "J106") != 0));
+        if (assignedId <= 0 || alreadyUsedByPlugin || reservedId)
+        {
+            while (registry.getInstrumentType(nextDynamicId) != nullptr && nextDynamicId < 999)
+            {
+                ++nextDynamicId;
+            }
+            assignedId = nextDynamicId++;
+        }
+
+        if (assignedId == 1)
+        {
+            replacedFallbackId1 = true;
+        }
+
+        int pluginIdx = static_cast<int>(s_pluginCount++);
+        s_plugins.emplace_back();
+        auto& rec = s_plugins[pluginIdx];
+        rec.valid = true;
+        rec.index = pluginIdx;
+        rec.typeId = assignedId;
+        std::strncpy(rec.filename, fname.c_str(), sizeof(rec.filename) - 1);
+        rec.filename[sizeof(rec.filename) - 1] = '\0';
+        applyHeaderFields(rec, hdr);
+        if (rec.hasSampleSlots)
+        {
+            ensurePluginSampleFolder(rec);
+        }
+
+        registry.addInstrumentType(assignedId, createPsynInstrumentType(pluginIdx));
+        registerDescriptorForRecord(rec);
+        maybePreloadPlugin(rec);
+        result.addedTypeIds.push_back(assignedId);
+    }
+
+    if (hadNoPluginsBefore && s_pluginCount > 0 && !replacedFallbackId1)
+    {
+        registry.removeInstrumentType(1);
+    }
+
+    return result;
+}
+
+bool PsynLoader::finishPluginReload(InstrumentTypeRegistry& registry, int typeId)
+{
+    if (s_synthsFs == nullptr)
+    {
+        return false;
+    }
+
+    for (size_t i = 0; i < s_pluginCount; ++i)
+    {
+        auto& rec = s_plugins[i];
+        if (!rec.valid || rec.typeId != typeId)
+        {
+            continue;
+        }
+        if (rec.activeVoices > 0)
+        {
+            return false;
+        }
+        PsynHeader hdr{};
+        if (!readValidatedPsynHeader(*s_synthsFs, rec.filename, hdr))
+        {
+            return false;
+        }
+        applyHeaderUpdateToIdleRecord(rec, hdr, registry);
+        maybePreloadPlugin(rec);
+        return true;
+    }
+    return false;
 }
 
 void PsynLoader::setSamplesFileSystem(FileSystem& samplesFs)

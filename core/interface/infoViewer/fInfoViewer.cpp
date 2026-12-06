@@ -1,5 +1,6 @@
 #include "infoViewer.h"
 
+#include "AnsiRenderer.h"
 #include "FileBrowser.h"
 #include "SdTextFile.h"
 #include "TrackerImpl.h"
@@ -27,8 +28,9 @@ static cInfoViewer* IV = &infoViewer;
 
 namespace
 {
-// Scratch layout inside top 188 KB of externalRamScratchBuff ([580 KB .. 768 KB]).
+// Scratch layout inside top 382 KB of externalRamScratchBuff ([386 KB .. 768 KB]).
 // Active only while cInfoViewer is on screen (mutually exclusive with FileManagerModule).
+// Leaves [0 .. 320 KB] untouched for sdStream audio preview.
 static constexpr uint32_t kNamesBytes = kMaxFilesListLength * kMaxFileNameLen;
 static constexpr uint32_t kPtrsBytes = kMaxFilesListLength * sizeof(char*);
 static constexpr uint32_t kSiblingScratchBytes = 24 * 1024;
@@ -40,16 +42,64 @@ static constexpr int kMaxTextLines = 8192;
 static constexpr uint32_t kLineOffsetsBytes = kMaxTextLines * sizeof(uint32_t); // 32 KB
 static constexpr uint32_t kViewWindowBytes = 4 * 1024;
 
+static constexpr size_t kAnsiGridCapacity =
+  static_cast<size_t>(AnsiRenderer::kMaxCols) * static_cast<size_t>(AnsiRenderer::kMaxRows);
+static constexpr uint32_t kAnsiGridBytes =
+  static_cast<uint32_t>(kAnsiGridCapacity * sizeof(AnsiRenderer::Cell)); // 200,000 B
+static constexpr uint32_t kAnsiRowBytes =
+  AnsiRenderer::kViewportWidth * AnsiRenderer::kGlyphHeight * sizeof(uint16_t); // 25,600 B
+static constexpr uint32_t kAnsiTailBytes =
+  kAnsiGridBytes + AnsiRenderer::kFontBytes + kAnsiRowBytes; // 229,696 B
+static constexpr uint32_t kSharedTailBytes = 230 * 1024;     // 235,520 B
+static_assert(kLineOffsetsBytes + kViewWindowBytes <= kSharedTailBytes,
+              "InfoViewer text tail exceeds shared tail");
+static_assert(kAnsiTailBytes <= kSharedTailBytes, "InfoViewer ANSI tail exceeds shared tail");
+
 static constexpr uint32_t kTotalViewerScratchBytes =
-  kSiblingScratchBytes + kMaxTextFileBytes + kLineOffsetsBytes + kViewWindowBytes; // 188 KB
+  kSiblingScratchBytes + kMaxTextFileBytes + kSharedTailBytes; // 382 KB
 static constexpr uint32_t kViewerScratchBase =
   SHARED_SCRATCH_MEMORY_SIZE - kTotalViewerScratchBytes;
 static_assert(kViewerScratchBase >= 320 * 1024, "InfoViewer scratch overlaps sdStream buffer");
 
+static uint8_t* tailBase()
+{
+    return externalRamScratchBuff + kViewerScratchBase + kSiblingScratchBytes + kMaxTextFileBytes;
+}
+
 static char* viewWindowBuf()
 {
-    return reinterpret_cast<char*>(externalRamScratchBuff + kViewerScratchBase +
-                                   kSiblingScratchBytes + kMaxTextFileBytes + kLineOffsetsBytes);
+    return reinterpret_cast<char*>(tailBase() + kLineOffsetsBytes);
+}
+
+static AnsiRenderer::Cell* ansiGridBuf()
+{
+    return reinterpret_cast<AnsiRenderer::Cell*>(tailBase());
+}
+
+static uint8_t* ansiFontBuf()
+{
+    return tailBase() + kAnsiGridBytes;
+}
+
+static uint16_t* ansiRowPixelBuf()
+{
+    return reinterpret_cast<uint16_t*>(tailBase() + kAnsiGridBytes + AnsiRenderer::kFontBytes);
+}
+
+static bool loadRawFontFile(FileSystem* fs, const char* dir, const char* fileName)
+{
+    char path[kMaxFilePathLen + 1]{};
+    if (!FileOpsWorker::joinPath(dir, fileName, path, sizeof(path)))
+    {
+        return false;
+    }
+    SdScopedFile file(fs, path, FileSystem::FileOpenMode::kRead);
+    if (!file)
+    {
+        return false;
+    }
+    return fs->readFile(ansiFontBuf(), AnsiRenderer::kFontBytes, file.handle()) ==
+           static_cast<int32_t>(AnsiRenderer::kFontBytes);
 }
 
 static constexpr int kPageScrollStep = 10;
@@ -66,11 +116,11 @@ static void buildPathWithoutJpgExt(const char* dir,
     }
 
     size_t len = strlen(outPath);
-    if (len >= 5 && strcasecmp(outPath + len - 5, ".jpeg") == 0)
+    if (hasFileExtension(outPath, "jpeg"))
     {
         outPath[len - 5] = '\0';
     }
-    else if (len >= 4 && strcasecmp(outPath + len - 4, ".jpg") == 0)
+    else if (hasFileExtension(outPath, "jpg"))
     {
         outPath[len - 4] = '\0';
     }
@@ -102,7 +152,7 @@ static void functDown()
 static void functEncoder(int16_t value)
 {
     value = interfaceGlobals.invertValForList ? -value : value;
-    if (IV->getCurrentFileType() == cInfoViewer::PageType::kText && IV->totalTextLines > 1)
+    if (IV->isScrollablePage())
     {
         IV->scrollText(value);
         return;
@@ -177,6 +227,19 @@ bool cInfoViewer::isImageFile(const char* name)
            FileBrowser::checkFilenameExtension(name, "jpeg");
 }
 
+bool cInfoViewer::isAnsiFile(const char* name)
+{
+    if (name == nullptr || name[0] == '\0')
+    {
+        return false;
+    }
+    return FileBrowser::checkFilenameExtension(name, "ans") ||
+           FileBrowser::checkFilenameExtension(name, "ansi") ||
+           FileBrowser::checkFilenameExtension(name, "nfo") ||
+           FileBrowser::checkFilenameExtension(name, "asc") ||
+           FileBrowser::checkFilenameExtension(name, "diz");
+}
+
 bool cInfoViewer::isTextFile(const char* name)
 {
     if (name == nullptr || name[0] == '\0')
@@ -193,7 +256,7 @@ bool cInfoViewer::isTextFile(const char* name)
 
 bool cInfoViewer::isViewableFile(const char* name)
 {
-    return isImageFile(name) || isTextFile(name);
+    return isImageFile(name) || isAnsiFile(name) || isTextFile(name);
 }
 
 void cInfoViewer::openFile(const char* dirPath, const char* fileName, ModuleBase* callerModule)
@@ -238,12 +301,17 @@ void cInfoViewer::scanSiblingFiles()
     char* namesBuf = reinterpret_cast<char*>(base);
     siblingFiles = reinterpret_cast<char**>(base + kNamesBytes);
     textFileBuf = reinterpret_cast<char*>(base + kSiblingScratchBytes);
-    lineOffsets = reinterpret_cast<uint32_t*>(base + kSiblingScratchBytes + kMaxTextFileBytes);
+    lineOffsets = reinterpret_cast<uint32_t*>(tailBase());
 
     filesCount = kMaxFilesListLength;
     currentFileIndex = 0;
     totalTextLines = 0;
     scrollLine = 0;
+    ansiActive = false;
+    ansiNeedsBlit = false;
+    ansiBlittedScroll = -1;
+    ansiLoadedFont = nullptr;
+    ansiRingHead = 0;
 
     FileSystem* fs = TrackerImpl::getInstance()->getPlatform()->getFileSystem();
     if (fs == nullptr)
@@ -282,6 +350,61 @@ void cInfoViewer::scanSiblingFiles()
     }
 }
 
+bool cInfoViewer::loadAnsiFont(const char* sauceFontName)
+{
+    const char* primary = AnsiRenderer::preferredFontFilename(sauceFontName);
+    if (ansiLoadedFont != nullptr && strcmp(ansiLoadedFont, primary) == 0)
+    {
+        return true;
+    }
+
+    FileSystem* fs = TrackerImpl::getInstance()->getPlatform()->getFileSystem();
+    if (fs == nullptr)
+    {
+        return false;
+    }
+
+    auto tryLoad = [&](const char* name) -> bool {
+        if (loadRawFontFile(fs, "/System/Fonts/Ansi", name) ||
+            loadRawFontFile(fs, "/.system/Fonts/Ansi", name))
+        {
+            ansiLoadedFont = name;
+            return true;
+        }
+        return false;
+    };
+
+    if (tryLoad(primary))
+    {
+        return true;
+    }
+    static constexpr const char* kTopaz = "amiga_topaz2plus.fnt";
+    if (strcmp(primary, kTopaz) != 0)
+    {
+        if (ansiLoadedFont != nullptr && strcmp(ansiLoadedFont, kTopaz) == 0)
+        {
+            return true;
+        }
+        if (tryLoad(kTopaz))
+        {
+            return true;
+        }
+    }
+    static constexpr const char* kVga = "ibm_vga.fnt";
+    if (strcmp(primary, kVga) != 0)
+    {
+        if (ansiLoadedFont != nullptr && strcmp(ansiLoadedFont, kVga) == 0)
+        {
+            return true;
+        }
+        if (tryLoad(kVga))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 cInfoViewer::PageType cInfoViewer::getCurrentFileType() const
 {
     if (filesCount <= 0 || currentFileIndex < 0 || currentFileIndex >= filesCount)
@@ -293,11 +416,25 @@ cInfoViewer::PageType cInfoViewer::getCurrentFileType() const
     {
         return PageType::kImage;
     }
+    if (isAnsiFile(name))
+    {
+        return PageType::kAnsi;
+    }
     if (isTextFile(name))
     {
         return PageType::kText;
     }
     return PageType::kNone;
+}
+
+bool cInfoViewer::isScrollablePage() const
+{
+    if (ansiActive)
+    {
+        return totalTextLines > AnsiRenderer::kVisibleRows;
+    }
+    PageType type = getCurrentFileType();
+    return (type == PageType::kText || type == PageType::kAnsi) && totalTextLines > 1;
 }
 
 void cInfoViewer::start(uint32_t options)
@@ -332,6 +469,8 @@ void cInfoViewer::stop()
 {
     moduleRefresh = 0;
     refreshImageState = 0;
+    ansiActive = false;
+    ansiNeedsBlit = false;
     display.setControlHide(image);
     display.setControlHide(infoTextBox);
     mtPadBoard.releaseAllInstruments();
@@ -361,6 +500,13 @@ void cInfoViewer::setDefaultScreenFunct()
 
 void cInfoViewer::update()
 {
+    if (ansiActive && ansiNeedsBlit)
+    {
+        ansiNeedsBlit = false;
+        blitAnsiViewport();
+        return;
+    }
+
     if (refreshImageState == 1)
     {
         if (display.getImgLoadState() == 0 || display.getImgLoadState() == 3)
@@ -447,20 +593,112 @@ void cInfoViewer::refreshTextWindow()
     display.synchronizeRefresh();
 }
 
+void cInfoViewer::blitAnsiViewport()
+{
+    DisplayDriver* drv = display.getDisplayDriver();
+    if (!ansiActive || drv == nullptr)
+    {
+        return;
+    }
+
+    const int maxScroll =
+      (totalTextLines > AnsiRenderer::kVisibleRows) ? (totalTextLines - AnsiRenderer::kVisibleRows)
+                                                    : 0;
+    scrollLine = clamp(scrollLine, 0, maxScroll);
+
+    const AnsiRenderer::Cell* grid = ansiGridBuf();
+    const uint8_t* font = ansiFontBuf();
+    uint16_t* rowPixels = ansiRowPixelBuf();
+
+    auto writeSlot = [&](int slot, int rowIdx) {
+        AnsiRenderer::renderRowRgb565(grid, ansiCols, totalTextLines, rowIdx, font, rowPixels);
+        drv->writeDataRAMG(reinterpret_cast<const uint8_t*>(rowPixels),
+                           kAnsiRowBytes,
+                           InfoViewerJpegAddress + static_cast<uint32_t>(slot) * kAnsiRowBytes);
+    };
+
+    static constexpr int kRingSlots = AnsiRenderer::kVisibleRows + 1; // 25 (1 offscreen slot)
+    const int delta = scrollLine - ansiBlittedScroll;
+    if (ansiBlittedScroll < 0 || delta <= -AnsiRenderer::kVisibleRows ||
+        delta >= AnsiRenderer::kVisibleRows)
+    {
+        ansiRingHead = 0;
+        for (int r = 0; r < AnsiRenderer::kVisibleRows; ++r)
+        {
+            writeSlot(r, scrollLine + r);
+        }
+    }
+    else if (delta > 0)
+    {
+        for (int k = 0; k < delta; ++k)
+        {
+            const int offscreenSlot = (ansiRingHead + AnsiRenderer::kVisibleRows) % kRingSlots;
+            writeSlot(offscreenSlot, scrollLine + (AnsiRenderer::kVisibleRows - delta) + k);
+            ansiRingHead = static_cast<uint8_t>((ansiRingHead + 1) % kRingSlots);
+        }
+    }
+    else if (delta < 0)
+    {
+        const int steps = -delta;
+        for (int k = 0; k < steps; ++k)
+        {
+            ansiRingHead = static_cast<uint8_t>((ansiRingHead + kRingSlots - 1) % kRingSlots);
+            writeSlot(ansiRingHead, scrollLine + (steps - 1 - k));
+        }
+    }
+
+    ansiBlittedScroll = scrollLine;
+
+    getProps.Width = AnsiRenderer::kViewportWidth;
+    getProps.Height = AnsiRenderer::kViewportHeight;
+    getProps.End_Address =
+      InfoViewerJpegAddress + static_cast<uint32_t>(kRingSlots) * kAnsiRowBytes;
+
+    updateAnsiScrollLabel();
+    display.setControlData(image, &ansiRingHead);
+    display.setControlShow(image);
+    display.refreshControl(image);
+    updateActionButtons();
+    display.synchronizeRefresh();
+}
+
+void cInfoViewer::updateAnsiScrollLabel()
+{
+    if (totalTextLines > AnsiRenderer::kVisibleRows)
+    {
+        snprintf(scrollStatusText,
+                 sizeof(scrollStatusText),
+                 "L%d/%d",
+                 scrollLine + 1,
+                 totalTextLines);
+        titleBar->showRightLabel(true);
+        titleBar->setRightLabel(scrollStatusText);
+    }
+    else
+    {
+        titleBar->showRightLabel(false);
+    }
+}
+
 void cInfoViewer::updateActionButtons()
 {
-    const bool isText = (getCurrentFileType() == PageType::kText && totalTextLines > 1);
+    const bool scrollable = isScrollablePage();
+    const int maxScroll =
+      ansiActive ? ((totalTextLines > AnsiRenderer::kVisibleRows)
+                      ? (totalTextLines - AnsiRenderer::kVisibleRows)
+                      : 0)
+                 : ((totalTextLines > 1) ? (totalTextLines - 1) : 0);
 
-    display.setControlText(label[2], isText ? "PgUp" : "");
+    display.setControlText(label[2], scrollable ? "PgUp" : "");
     display.setControlColors(label[2],
-                             (isText && scrollLine > 0)
+                             (scrollable && scrollLine > 0)
                                ? display.getTheme().activeButtonLabelsColors
                                : display.getTheme().inactiveLabelsColors);
     display.refreshControl(label[2]);
 
-    display.setControlText(label[3], isText ? "PgDn" : "");
+    display.setControlText(label[3], scrollable ? "PgDn" : "");
     display.setControlColors(label[3],
-                             (isText && scrollLine < totalTextLines - 1)
+                             (scrollable && scrollLine < maxScroll)
                                ? display.getTheme().activeButtonLabelsColors
                                : display.getTheme().inactiveLabelsColors);
     display.refreshControl(label[3]);
@@ -468,22 +706,39 @@ void cInfoViewer::updateActionButtons()
 
 void cInfoViewer::scrollText(int deltaLines)
 {
-    if (getCurrentFileType() != PageType::kText || totalTextLines <= 1 || deltaLines == 0)
+    if (!isScrollablePage() || deltaLines == 0)
     {
         return;
     }
 
-    int next = clamp(scrollLine + deltaLines, 0, totalTextLines - 1);
+    const int maxScroll =
+      ansiActive ? (totalTextLines - AnsiRenderer::kVisibleRows) : (totalTextLines - 1);
+    int next = clamp(scrollLine + deltaLines, 0, maxScroll);
     if (next == scrollLine)
     {
         return;
     }
     scrollLine = next;
-    refreshTextWindow();
+    if (ansiActive)
+    {
+        ansiNeedsBlit = true;
+        updateAnsiScrollLabel();
+        updateActionButtons();
+    }
+    else
+    {
+        refreshTextWindow();
+    }
 }
 
 void cInfoViewer::refreshCurrentFile()
 {
+    ansiActive = false;
+    ansiNeedsBlit = false;
+    ansiBlittedScroll = -1;
+    ansiRingHead = 0;
+    display.setControlData(image, nullptr);
+
     if (filesCount <= 0 || currentFileIndex < 0 || currentFileIndex >= filesCount)
     {
         polystrncpy(titleText, "Viewer (No files)", sizeof(titleText));
@@ -516,23 +771,65 @@ void cInfoViewer::refreshCurrentFile()
     titleBar->setTitle(titleText);
 
     PageType type = getCurrentFileType();
-    if (type == PageType::kText)
+    if (type == PageType::kAnsi || type == PageType::kText)
     {
         refreshImageState = 0;
-        display.setControlHide(image);
-        display.refreshControl(image);
 
         FileSystem* fs = TrackerImpl::getInstance()->getPlatform()->getFileSystem();
         char fullPath[kMaxFilePathLen + 1]{};
+        size_t rawLen = 0;
         textFileBuf[0] = '\0';
         if (fs != nullptr && FileOpsWorker::joinPath(currentDir, name, fullPath, sizeof(fullPath)))
         {
-            if (SdTextFile::readAll(fs, fullPath, textFileBuf, kMaxTextFileBytes))
+            SdScopedFile file(fs, fullPath, FileSystem::FileOpenMode::kRead);
+            if (file)
             {
-                SdTextFile::stripCr(textFileBuf);
+                int32_t n = fs->readFile(textFileBuf, kMaxTextFileBytes - 1, file.handle());
+                if (n > 0)
+                {
+                    rawLen = static_cast<size_t>(n);
+                }
             }
         }
 
+        const bool useAnsi =
+          rawLen > 0 &&
+          (type == PageType::kAnsi ||
+           AnsiRenderer::looksLikeAnsiOrArt(reinterpret_cast<const uint8_t*>(textFileBuf), rawLen));
+
+        if (useAnsi)
+        {
+            AnsiRenderer::ParseResult parsed = AnsiRenderer::parse(
+              reinterpret_cast<const uint8_t*>(textFileBuf), rawLen, ansiGridBuf(), kAnsiGridCapacity);
+            if (loadAnsiFont(parsed.sauce.fontName))
+            {
+                ansiCols = static_cast<uint8_t>(parsed.cols);
+                totalTextLines = parsed.rows;
+                scrollLine = 0;
+                ansiActive = true;
+                ansiNeedsBlit = true;
+
+                display.setControlHide(infoTextBox);
+                display.refreshControl(infoTextBox);
+                updateAnsiScrollLabel();
+                updateActionButtons();
+                return;
+            }
+        }
+
+        // Plain text viewer (or graceful fallback when no SD ANSI font is installed).
+        display.setControlHide(image);
+        display.refreshControl(image);
+        textFileBuf[rawLen] = '\0';
+        for (size_t i = 0; i < rawLen; ++i)
+        {
+            if (textFileBuf[i] == '\0' || static_cast<uint8_t>(textFileBuf[i]) == 0x1Au)
+            {
+                textFileBuf[i] = '\0';
+                break;
+            }
+        }
+        SdTextFile::stripCr(textFileBuf);
         buildLineIndex();
         refreshTextWindow();
     }

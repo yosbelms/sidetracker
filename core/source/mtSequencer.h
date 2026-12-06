@@ -1045,6 +1045,7 @@ class Sequencer
 #ifndef TRACKER_DESKTOP
     bool recordingSong = false;
 #endif
+    bool canReuseCurrentPattern(uint8_t patternNumber);
 
     strPattern* currentPattern;
     strPattern* bufferPattern;

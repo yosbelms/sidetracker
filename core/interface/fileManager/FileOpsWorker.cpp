@@ -1,5 +1,6 @@
 #include "FileOpsWorker.h"
 
+#include "fileManager.h"
 #include "util_string.h"
 
 #include <cstdio>
@@ -163,10 +164,14 @@ bool FileOpsWorker::isProtectedPath(const char* relPath, const char* activeProje
             {
                 return true;
             }
-            // Path is inside active project
+            // Path is inside active project (allow managing the non-audio nforead marker)
             if (projLen < pathLen && strncasecmp(norm, normProj, projLen) == 0 &&
                 norm[projLen] == '/')
             {
+                if (strcasecmp(norm + projLen + 1, "nforead") == 0)
+                {
+                    return false;
+                }
                 return true;
             }
         }
@@ -713,6 +718,14 @@ void FileOpsWorker::executeResolvedTopItem(const char* srcPath, const char* dstP
             failWith("Move failed");
             return;
         }
+        if (isFolder)
+        {
+            newFileManager.updateProjectFileMetadata(dstPath);
+        }
+        else
+        {
+            newFileManager.updatePtiInstrumentName(dstPath);
+        }
         ++completedItems;
         ++currentItemIdx;
         return;
@@ -799,6 +812,7 @@ void FileOpsWorker::stepActiveFileCopy()
         ++filesCompleted;
         if (dirDepth == 0)
         {
+            newFileManager.updatePtiInstrumentName(pendingDstPath);
             ++completedItems;
             ++currentItemIdx;
         }
@@ -845,6 +859,7 @@ void FileOpsWorker::stepDirCopy()
 
     if (!found)
     {
+        newFileManager.updateProjectFileMetadata(frame.dstDir);
         --dirDepth;
         if (dirDepth == 0)
         {

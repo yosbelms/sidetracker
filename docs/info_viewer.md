@@ -57,21 +57,24 @@ Both panes remember their directories and cursor positions across visits and whe
 
 ---
 
-## 4. Built-In Image & Scrollable Text Viewer
+## 4. Built-In Image, ANSI/ASCII Art & Scrollable Text Viewer
 
 Highlight any supported file in File Manager and press **Button 3 (`View`)** or **Enter**:
 
 - **Images**: `.jpg`, `.jpeg` (Baseline JPEG, up to `800 × 390` px, up to `650 KB`).
+- **ANSI / ASCII Art**: `.ans`, `.ansi`, `.nfo`, `.asc`, `.diz` (plus `.txt` files containing ANSI escapes or raw 8-bit CP437/Amiga bytes) — up to `128 KB`, `1–100` columns (auto-sized when headerless) × up to `1,000` scrollable rows, 16-color VGA SGR + iCE colors, cursor movement, `SAUCE00` metadata & auto font selection, nearest-palette fallback for 24-bit Moebius RGB codes.
+  - Loads raw `4 KB` 8×16 1-bit bitmap fonts from **`/System/Fonts/Ansi/*.fnt`** (ships with `amiga_topaz2plus.fnt` as default, plus `ibm_vga.fnt`, `amiga_potnoodle.fnt`, `amiga_microknightplus.fnt`, and `amiga_mosoul.fnt` auto-selected when requested by `SAUCE00`.
+  - Automatically falls back to the built-in plain-text viewer if no `.fnt` files are present on the SD card.
 - **Scrollable Text**: `.txt`, `.md`, `.json`, `.ini`, `.cfg`, `.log` (up to **`128 KB`** / **`8,192` lines**, both LF and CRLF supported).
-- **Sibling Navigation**: Automatically scans all viewable images and text files in the same folder (sorted alphabetically — no numbered filename convention required).
+- **Sibling Navigation**: Automatically scans all viewable images, ANSI/ASCII art, and text files in the same folder (sorted alphabetically — no numbered filename convention required).
 
 ### Viewer Controls
 
 | Action | Controls |
 | :--- | :--- |
-| **Scroll Text (Line)** | **Up / Down Arrow** or **Jog-wheel** |
-| **Scroll Text (Page)** | **Screen Button 3 (`PgUp`)** / **Screen Button 4 (`PgDn`)** (10 lines) |
-| **Next / Previous Sibling File** | **Right / Left Arrow** or **Screen Button 7 (`>>`)** / **Screen Button 1 (`<<`)** (or Jog-wheel on images) |
+| **Scroll Text / ANSI (Line)** | **Up / Down Arrow** or **Jog-wheel** |
+| **Scroll Text / ANSI (Page)** | **Screen Button 3 (`PgUp`)** / **Screen Button 4 (`PgDn`)** (10 lines) |
+| **Next / Previous Sibling File** | **Right / Left Arrow** or **Screen Button 7 (`>>`)** / **Screen Button 1 (`<<`)** (or Jog-wheel on images / single-screen ANSI) |
 | **Return to File Manager** | **Screen Button 8 (`Back`)** *(restores active pane and cursor position)* |
 
 ### Converting Images for the FT812 Display
@@ -88,6 +91,12 @@ ffmpeg -i input.png -vf "scale=800:390:force_original_aspect_ratio=decrease,pad=
 
 ---
 
-## 5. Editable Firmware Info (`Config → Info`)
+## 5. One-Time Project NFO (`project.nfo`)
+
+If a project folder contains a **`project.nfo`** file, opening that project via **`File → Open`** (or **Open Recent**) automatically displays `project.nfo` in the built-in viewer once loading finishes. An empty **`nforead`** marker file is created alongside it so subsequent opens skip the viewer; delete `nforead` (for example in File Manager) to show it again.
+
+---
+
+## 6. Editable Firmware Info (`Config → Info`)
 
 Selecting **`Info`** in **`Config`** renders editable text directly inline from **`/System/info.txt`** (or `/.system/info.txt`, up to `2 KB`), falling back to built-in firmware text if the file is absent.

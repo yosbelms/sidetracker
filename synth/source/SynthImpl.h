@@ -49,6 +49,9 @@ class SynthImpl
     std::vector<std::string_view> getInstrumentTypeNames() override;
     std::vector<int> getInstrumentTypeIds() override;
 
+    PluginRescanResult rescanPlugins() override;
+    bool finishPluginReload(int instrumentTypeId) override;
+
     bool supportsRandomizePatch(int instrumentTypeId) override;
     bool randomizePatch(int instrumentTypeId, Patch& patch, uint32_t seed) override;
 

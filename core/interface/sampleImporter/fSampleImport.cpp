@@ -959,20 +959,38 @@ void cSampleImporter::calcImportFreeMem()
 
 bool cSampleImporter::calcImportIsEnoughMemoryNormal()
 {
+    constexpr uint32_t kSafetyMarginBytes = 10000;
+    if (importMemoryFree <= kSafetyMarginBytes)
+    {
+        return false;
+    }
+
     float sampleStartPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importStartPoint;
     float sampleEndPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importEndPoint;
+    bool isStereo = (lowerData.size() >= 2 &&
+                     newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight);
+    uint32_t bytesPerFrame = isStereo ? 4u : 2u;
 
-    return ((sampleEndPoint - sampleStartPoint) * 2) <
-           (importMemoryFree - 10000); // 10000B mniej dla bezpieczenstwa
+    return ((sampleEndPoint - sampleStartPoint) * bytesPerFrame) <
+           (float)(importMemoryFree - kSafetyMarginBytes); // 10000B mniej dla bezpieczenstwa
 }
 
 bool cSampleImporter::calcImportIsEnoughMemoryLoFi()
 {
+    constexpr uint32_t kSafetyMarginBytes = 10000;
+    if (importMemoryFree <= kSafetyMarginBytes)
+    {
+        return false;
+    }
+
     float sampleStartPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importStartPoint;
     float sampleEndPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importEndPoint;
+    bool isStereo = (lowerData.size() >= 2 &&
+                     newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight);
+    uint32_t bytesPerSourceFrame = isStereo ? 2u : 1u;
 
-    return (sampleEndPoint - sampleStartPoint) <
-           (importMemoryFree - 10000); // 10000B mniej dla bezpieczenstwa
+    return ((sampleEndPoint - sampleStartPoint) * bytesPerSourceFrame) <
+           (float)(importMemoryFree - kSafetyMarginBytes); // 10000B mniej dla bezpieczenstwa
 }
 
 bool cSampleImporter::calcImportIsEnoughMemoryStream()
@@ -984,10 +1002,10 @@ bool cSampleImporter::calcImportIsEnoughMemoryStream()
     {
         return false;
     }
-    uint32_t preCacheBytes =
-      kStreamPreCacheFrames *
-      ((newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight) ? 4 : 2);
-    return (preCacheBytes + 10000) < importMemoryFree;
+    bool isStereo = (lowerData.size() >= 2 &&
+                     newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight);
+    uint32_t preCacheBytes = kStreamPreCacheFrames * (isStereo ? 4u : 2u);
+    return (preCacheBytes + 10000u) < importMemoryFree;
 }
 //==============================================================================================================
 //==============================================================================================================
@@ -1688,19 +1706,16 @@ void cSampleImporter::calculateFileMemUsage()
     uint32_t tempInstrumentMemorySize = 0;
     uint8_t tempSelectionLength;
 
-    auto estimateFileRamUsage = [this](uint32_t rawBytes) -> uint32_t {
-        uint32_t minStreamableBytes = kStreamPreCacheFrames * sizeof(int16_t);
-        uint32_t maxPreCacheBytes =
-          kStreamPreCacheFrames *
-          ((newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight) ? 4 : 2);
-        if (sampleLoadMode == enSampleLoadMode::kStream && rawBytes > minStreamableBytes)
+    auto estimateFileRamUsage = [this](uint32_t rawBytes, bool isStereo) -> uint32_t {
+        uint32_t preCacheBytes = kStreamPreCacheFrames * (isStereo ? 4u : 2u);
+        if (sampleLoadMode == enSampleLoadMode::kStream && rawBytes > preCacheBytes)
         {
-            return std::min<uint32_t>(rawBytes, maxPreCacheBytes);
+            return preCacheBytes;
         }
         if (sampleLoadMode == enSampleLoadMode::kAuto && rawBytes >= kStreamThresholdBytes &&
-            rawBytes > minStreamableBytes)
+            rawBytes > preCacheBytes)
         {
-            return std::min<uint32_t>(rawBytes, maxPreCacheBytes);
+            return preCacheBytes;
         }
         return rawBytes;
     };
@@ -1723,7 +1738,9 @@ void cSampleImporter::calculateFileMemUsage()
         // get file selection size
         for (uint16_t i = selectionStart; i < (selectionStart + tempSelectionLength); i++)
         {
-            tempSelectMemorySize += estimateFileRamUsage(getEntryMemoryUsage(i));
+            bool entryStereo = false;
+            uint32_t rawBytes = getEntryMemoryUsage(i, &entryStereo);
+            tempSelectMemorySize += estimateFileRamUsage(rawBytes, entryStereo);
         }
 
         // get size when pasted on current isntrument slot
@@ -1739,7 +1756,9 @@ void cSampleImporter::calculateFileMemUsage()
     }
     else
     {
-        currentSelectMemorySize = estimateFileRamUsage(getEntryMemoryUsage(selectedFile));
+        bool entryStereo = false;
+        uint32_t rawBytes = getEntryMemoryUsage(selectedFile, &entryStereo);
+        currentSelectMemorySize = estimateFileRamUsage(rawBytes, entryStereo);
 
         if (mtProject.instrument[selectedSlot].isActive)
         {
@@ -2134,23 +2153,37 @@ bool cSampleImporter::buildEntryPath(uint16_t row, char* out, size_t outSize) co
     return true;
 }
 
-uint32_t cSampleImporter::getEntryMemoryUsage(uint16_t row)
+uint32_t cSampleImporter::getEntryMemoryUsage(uint16_t row, bool* outIsStereo)
 {
     if (memUsageCacheDirGen == dirGeneration && memUsageCacheFileIdx == row)
     {
+        if (outIsStereo != nullptr)
+        {
+            *outIsStereo = memUsageCacheIsStereo;
+        }
         return memUsageCacheRawBytes;
     }
 
     char filePath[PATCH_SIZE];
     if (!buildEntryPath(row, filePath, sizeof(filePath)))
     {
+        if (outIsStereo != nullptr)
+        {
+            *outIsStereo = false;
+        }
         return 0;
     }
 
-    uint32_t rawBytes = newFileManager.getSampleFileMemoryUsage(filePath);
+    bool isStereo = false;
+    uint32_t rawBytes = newFileManager.getSampleFileMemoryUsage(filePath, &isStereo);
     memUsageCacheDirGen = dirGeneration;
     memUsageCacheFileIdx = row;
     memUsageCacheRawBytes = rawBytes;
+    memUsageCacheIsStereo = isStereo;
+    if (outIsStereo != nullptr)
+    {
+        *outIsStereo = isStereo;
+    }
     return rawBytes;
 }
 

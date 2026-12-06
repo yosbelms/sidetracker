@@ -7,6 +7,7 @@
 #include "Platform.h"
 #include "core/interface.h"
 #include "display.h"
+#include "util_string.h"
 
 #include "cr_section_macros.h"
 
@@ -39,6 +40,9 @@ void ThemeManager::ensureDefaultsInitialized()
         return;
     initialized = true;
 
+    memset(themeNamePointers, 0, sizeof(themeNamePointers));
+    memset(fontNamePointers, 0, sizeof(fontNamePointers));
+
     strcpy(themeNames[0], "Original");
     strcpy(themeNames[1], "Monochrome");
     strcpy(themeNames[2], "Anniversary");
@@ -48,17 +52,6 @@ void ThemeManager::ensureDefaultsInitialized()
 
     strcpy(fontNames[0], "Original");
     fontNamePointers[0] = fontNames[0];
-}
-
-static bool hasExtension(const char* filename, const char* ext)
-{
-    if (!filename || !ext)
-        return false;
-    size_t flen = strlen(filename);
-    size_t elen = strlen(ext);
-    if (flen < elen)
-        return false;
-    return strcasecmp(filename + flen - elen, ext) == 0;
 }
 
 static inline int hexVal(char c)
@@ -1402,6 +1395,7 @@ static void scanAssetDirectory(
 void ThemeManager::scanThemes()
 {
     ensureDefaultsInitialized();
+    memset(themeNamePointers, 0, sizeof(themeNamePointers));
     themeCount = 3;
     themeNamePointers[0] = themeNames[0];
     themeNamePointers[1] = themeNames[1];
@@ -1415,7 +1409,7 @@ void ThemeManager::scanThemes()
       platform,
       themesRel.c_str(),
       themesSlash.c_str(),
-      [](const char* name) { return hasExtension(name, ".json"); },
+      [](const char* name) { return hasFileExtension(name, "json"); },
       ".json",
       5,
       themeCount,
@@ -1431,6 +1425,7 @@ void ThemeManager::scanThemes()
 void ThemeManager::scanFonts()
 {
     ensureDefaultsInitialized();
+    memset(fontNamePointers, 0, sizeof(fontNamePointers));
     fontCount = 1;
     fontNamePointers[0] = fontNames[0];
 
@@ -1442,7 +1437,7 @@ void ThemeManager::scanFonts()
       platform,
       fontsRel.c_str(),
       fontsSlash.c_str(),
-      [](const char* name) { return hasExtension(name, ".ptfont"); },
+      [](const char* name) { return hasFileExtension(name, "ptfont"); },
       ".ptfont",
       7,
       fontCount,

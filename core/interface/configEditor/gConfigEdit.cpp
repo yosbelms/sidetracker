@@ -636,66 +636,20 @@ void cConfigEditor::showResetConfigPopout()
 
 //==============================================================================
 // credits
-void cConfigEditor::showCreditsControls()
-{
-    titleBar->show();
-    titleBar->setTitle("Info");
-
-    display.setControlHide(blankSpaceCover[0]);
-    display.setControlHide(blankSpaceCover[1]);
-
-    for (uint8_t i = 0; i < 7; i++)
-    {
-        display.setControlHide(label[i]);
-    }
-
-    display.setControlShow(label[7]);
-    display.setControlText(label[7], "Close");
-    display.refreshControl(label[7]);
-
-    display.setControlHide(frameControl);
-
-    display.setControlHide(bgLabel);
-
-    const char* aboutPtr = kAboutFallbackText;
-    auto* tracker = TrackerImpl::getInstance();
-    auto* platform = (tracker != nullptr) ? tracker->getPlatform() : nullptr;
-    FileSystem* fs = (platform != nullptr) ? platform->getFileSystem() : nullptr;
-    if (fs != nullptr && fs->isSdCardInserted())
-    {
-        std::string aboutPath = SdPaths::infoFile(fs);
-        if (SdTextFile::readAll(fs, aboutPath.c_str(), s_aboutTextBuf, sizeof(s_aboutTextBuf)))
-        {
-            SdTextFile::stripCr(s_aboutTextBuf);
-            if (s_aboutTextBuf[0] != '\0')
-            {
-                aboutPtr = s_aboutTextBuf;
-            }
-        }
-    }
-
-    display.setControlShow(creditsTextBox);
-    display.setControlText(creditsTextBox, aboutPtr);
-    display.refreshControl(creditsTextBox);
-
-    display.synchronizeRefresh();
-}
-
-void cConfigEditor::hideCreditsControls()
-{
-    display.setControlHide(creditsTextBox);
-
-    display.setControlShow(bgLabel);
-    display.setControlValue(bgLabel, 255); // 68
-    display.refreshControl(bgLabel);
-
-    display.setControlText(label[7], "");
-    display.refreshControl(label[7]);
-}
-
 void cConfigEditor::showInlineInfoPanel()
 {
+    inlineInfoShown = 1;
+    selectedPlace = 0;
+
     hideSubmenu();
+
+    display.setControlHide(label[6]);
+    display.setControlHide(label[7]);
+    display.refreshControl(label[6]);
+    display.refreshControl(label[7]);
+
+    display.setControlValue(bgLabel, 0b00000100);
+    display.refreshControl(bgLabel);
 
     display.setControlPosition(blankSpaceCover[1], (800 / 8) * 2 + 1, 29);
     display.setControlSize(blankSpaceCover[1], 800 / 2 - 3, 394);
@@ -728,6 +682,13 @@ void cConfigEditor::showInlineInfoPanel()
 
 void cConfigEditor::hideInlineInfoPanel()
 {
+    if (inlineInfoShown)
+    {
+        inlineInfoShown = 0;
+        display.setControlValue(bgLabel, 0b11000100);
+        display.refreshControl(bgLabel);
+    }
+
     display.setControlHide(creditsTextBox);
     display.refreshControl(creditsTextBox);
 

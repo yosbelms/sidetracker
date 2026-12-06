@@ -181,6 +181,7 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
     codec = platform->getCodecAudio();
     radio = platform->getRadio();
     usb = platform->getUsb();
+    usbAudio = platform->getUsbAudio();
 
 #ifdef PLATFORM_IMX
     AudioMemory(80);
@@ -818,7 +819,7 @@ void audioEngine::refreshOutputSourceOutsideTheRecorder()
     bool isUsbOutputAndInput = mtConfig.common.usbAudioMode == 3;
 
     // to handle  usb feedback loop
-    if (isUsbOutputAndInput && usb->isAttached())
+    if (isUsbOutputAndInput && usb->isAttached() && usbAudio != nullptr && usbAudio->isInputActive())
     {
         setOutputSource(audioEngine::OutputSourceType::kUsbInput);
     }
@@ -2128,6 +2129,8 @@ uint8_t playerEngine ::noteOnWithoutInstrument(std::vector<int16_t*> addr,
 
     assert(playMemPtr.size() <= addr.size());
 
+    AudioNoInterrupts();
+
     const bool isStereo = (addr.size() > 1 && addr[1] != nullptr && addr[1] != addr[0]);
     voiceIsStereo = isStereo;
     audioVoice.setStereo(isStereo);
@@ -2156,8 +2159,11 @@ uint8_t playerEngine ::noteOnWithoutInstrument(std::vector<int16_t*> addr,
     }
     else
     {
+        playMemPtr[1]->envelopeSetIdle();
         playMemPtr[1]->stop();
     }
+
+    AudioInterrupts();
 
     return 1;
 }

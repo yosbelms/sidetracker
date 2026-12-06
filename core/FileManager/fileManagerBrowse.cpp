@@ -18,17 +18,22 @@ void cFileManager::updateBrowseFirmwares() // fmBrowseFirmwares - 6
     }
 }
 
-uint32_t cFileManager::getSampleFileMemoryUsage(const char* filePath)
+uint32_t cFileManager::getSampleFileMemoryUsage(const char* filePath, bool* outIsStereo)
 {
+    if (outIsStereo != nullptr)
+    {
+        *outIsStereo = false;
+    }
+
     if (filePath == nullptr || filePath[0] == '\0')
     {
         return 0;
     }
 
-    uint32_t size = getWaveSizeAfterConversion(filePath, stereoSampleMode);
+    uint32_t size = getWaveSizeAfterConversion(filePath, stereoSampleMode, outIsStereo);
     if (size == 0)
     {
-        size = getInstrumentSampleSizeIfValid(filePath);
+        size = getInstrumentSampleSizeIfValid(filePath, outIsStereo);
     }
     return size;
 }

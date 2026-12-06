@@ -45,7 +45,7 @@ psyn:
 	$(MAKE) -C "$(ROOT_DIR)/synth-plugin-sdk" sidetracker TOOLCHAIN="$(TOOLCHAIN)"
 	@mkdir -p "$(SD_DIR)/System/Synths"
 	@cp "$(SYNTH_DIR)"/prebuilt/*.psyn "$(SD_DIR)/System/Synths/"
-	@cp $(addprefix "$(ROOT_DIR)"/synth-plugin-sdk/build/,$(addsuffix .psyn,CHIP MINI OBER J106)) "$(SD_DIR)/System/Synths/"
+	@cp $(addprefix "$(ROOT_DIR)"/synth-plugin-sdk/build/,$(addsuffix .psyn,CHIP OXIDE MINI OBER J106)) "$(SD_DIR)/System/Synths/"
 
 sd:
 	@mkdir -p "$(SD_DIR)"
@@ -78,7 +78,7 @@ bench bench-m4 perf-gate:
 
 original: sd
 	@echo "=================================================================="
-	@echo " Building Original Tracker (MK66) - $(EDITION_NAME) $(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH) ($(BUILD_TAG))"
+	@echo " Building Original Tracker (MK66) - $(EDITION_NAME) $(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH)$(ORIGINAL_BETA_SUFFIX) ($(BUILD_TAG))"
 	@echo "=================================================================="
 	@rm -f "$(MK66_DIR)/build/obj/source/PlatformImpl.o"
 	$(MAKE) -C "$(CORE_DIR)" -j$(NPROC) build \
@@ -129,7 +129,7 @@ plus: sd synth-host psyn
 
 mini: sd synth-host psyn
 	@echo "=================================================================="
-	@echo " Building Tracker Mini (IMX) - $(EDITION_NAME) $(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH) ($(BUILD_TAG))"
+	@echo " Building Tracker Mini (IMX) - $(EDITION_NAME) $(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH)$(MINI_BETA_SUFFIX) ($(BUILD_TAG))"
 	@echo "=================================================================="
 	@rm -f "$(IMX_DIR)/build-MINI/obj/source/PlatformImpl.o"
 	$(MAKE) -C "$(CORE_DIR)" -j$(NPROC) build \
@@ -173,7 +173,7 @@ release-zip:
 		cmp "$$stage/$(ORIGINAL_PTF)" "$$stage/SD/Firmware/$(ORIGINAL_PTF)"; \
 		cmp "$$stage/$(PLUS_PTF)" "$$stage/SD/Firmware/$(PLUS_PTF)"; \
 		cmp "$$stage/$(MINI_PTF)" "$$stage/SD/Firmware/$(MINI_PTF)"; \
-		for engine in CHIP MINI OBER J106; do test -s "$$stage/SD/System/Synths/$$engine.psyn"; done; \
+		for engine in CHIP OXIDE MINI OBER J106; do test -s "$$stage/SD/System/Synths/$$engine.psyn"; done; \
 		test -s "$$stage/SD/System/Synths/Patches/J106/Wide Strings.patch"; \
 		for theme in Snes Win98; do test -s "$$stage/SD/System/Themes/$$theme.json" && test -s "$$stage/SD/System/Fonts/$$theme.ptfont" || exit 1; done; \
 		mkdir "$$stage/Licenses"; \

@@ -199,7 +199,7 @@ class cFileManager
     uint8_t getProjectsList(char*** list);
     uint8_t getModsList(char*** list);
     uint8_t getFirmwaresList(char*** list);
-    uint32_t getSampleFileMemoryUsage(const char* filePath);
+    uint32_t getSampleFileMemoryUsage(const char* filePath, bool* outIsStereo = nullptr);
 
     uint8_t getCurrentPatternIndex(); // want to load
     uint8_t getLoadedPatternIndex();  // finished loading
@@ -302,6 +302,7 @@ class cFileManager
     bool loadPerformanceTrackToBuffer(uint8_t pattIndex, uint8_t trackIndex);
     bool isPatternLoading();
     bool isPatternPreloaded(uint8_t index);
+    bool isPatternReadyOrLoading(uint8_t index);
     void forgetPreloadedPattern();
     bool isPatternEmpty(uint8_t index);
 
@@ -394,6 +395,8 @@ class cFileManager
 
     bool loadProjectFileFormFileStruct(strMtProject* project, strProjectFile* pFile);
     bool writeProjectFileToFileStruct(strMtProject* project, strProjectFile* pFile);
+    bool updateProjectFileMetadata(const char* projectDirPath);
+    bool updatePtiInstrumentName(const char* ptiFilePath);
 
     bool needImportModFileAfterNewProject() { return importModFileAfterNewProject; }
     void clearImportModFileAfterNewProject() { importModFileAfterNewProject = false; }
@@ -424,7 +427,9 @@ class cFileManager
 
     uint32_t getWaveSizeAndHederIfValid(const char* fileName, strWavFileHeader& header);
     uint32_t getWaveSizeIfValid(const char* filename);
-    uint32_t getWaveSizeAfterConversion(const char* filename, bool countStereo);
+    uint32_t getWaveSizeAfterConversion(const char* filename,
+                                        bool countStereo,
+                                        bool* outIsStereo = nullptr);
 
     bool startNewInstrumentSampleLoad(int idx, char* samplePath, uint32_t& instrumentFileDataOffset);
     bool loadSampleData(int idx,
@@ -581,7 +586,7 @@ class cFileManager
 
     void moveMemory(uint8_t* memoryStart, uint8_t* memoryEnd, int32_t memoryOffset);
 
-    uint32_t getInstrumentSampleSizeIfValid(const char* filename);
+    uint32_t getInstrumentSampleSizeIfValid(const char* filename, bool* outIsStereo = nullptr);
 
     uint32_t currentInstrumentFileStructSize;
     uint8_t deleteEndSample;

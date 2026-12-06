@@ -144,6 +144,7 @@ class cSampleImporter : public ModuleBase
     uint16_t memUsageCacheDirGen = 0;
     uint16_t memUsageCacheFileIdx = 0xFFFF;
     uint32_t memUsageCacheRawBytes = 0;
+    bool memUsageCacheIsStereo = false;
     // Null for a row the list does not have: the list is empty, or it is being read again.
     const char* explorerRowName(uint16_t row) const;
     bool isFolderRow(uint16_t row) const;
@@ -151,7 +152,7 @@ class cSampleImporter : public ModuleBase
     void bindExplorerScratch();
     void refreshExplorerList(bool preserveCursor);
     bool buildEntryPath(uint16_t row, char* out, size_t outSize) const;
-    uint32_t getEntryMemoryUsage(uint16_t row);
+    uint32_t getEntryMemoryUsage(uint16_t row, bool* outIsStereo = nullptr);
     char copyingInfo[20];
 
     //--------------------------------------------------------------

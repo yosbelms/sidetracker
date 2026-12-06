@@ -4,6 +4,7 @@
 #include "TrackerImpl.h"
 #include "mtAudioEngine.h"
 #include "sampleEditor/sampleEditor.h"
+#include "util_string.h"
 
 #include <cr_section_macros.h>
 #include <cstdio>

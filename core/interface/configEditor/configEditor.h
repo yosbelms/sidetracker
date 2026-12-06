@@ -212,6 +212,7 @@ class cConfigEditor : public ModuleBase
     strList configList;
 
     uint8_t submenuShown = 0;
+    uint8_t inlineInfoShown = 0;
     uint8_t itemEditorShown = 0;
 
     char** ptrTempValuesList = nullptr;
@@ -229,10 +230,6 @@ class cConfigEditor : public ModuleBase
 
     //---------- credits ------------
 
-    void openCredits();
-    void closeCredits();
-    void showCreditsControls();
-    void hideCreditsControls();
     void showInlineInfoPanel();
     void hideInlineInfoPanel();
 
