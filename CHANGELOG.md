@@ -4,11 +4,14 @@ All notable changes to the **Polyend Tracker Community Edition (CE)** firmware a
 
 ---
 
-## SideTracker 0.0.14 — 2026-12-06
+## SideTracker 0.0.15 — 2026-12-06
+
+0.0.14 was cancelled before publication after finding a workspace synth-ID collision.
 
 - Merge 37 Tracker CE commits through `95333a0`: synth loading and hot reload, USB audio stability, synchronized stereo note-on, high-tempo pattern preloading, file handling, and ANSI/ASCII viewing.
 - Include the upstream OXIDE synth, its sample content, stock patches, and the SD resource version marker.
 - Preserve SideTracker's audio routing, export taps, Perf FX, Sample Editor workflow, Config safeguards, and saved MINI/OBER/J106 identifiers.
+- Prevent foreign Wave IDs from replacing Tracker synths when reopening workspace patches.
 - Adapt plugin rescans to SideTracker's saved synth model values and reserve the upstream USB buffer alongside the Perf FX arena.
 - Fix desktop compatibility with the updated synth interface and enum helpers; update workflow checks for alphabetically sorted engines and versioned SD resources.
 - Verify release notes and required SD assets during automated publication.

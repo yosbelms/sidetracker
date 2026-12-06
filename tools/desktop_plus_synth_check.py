@@ -128,6 +128,23 @@ wait 12000
         raise AssertionError("J106 and its patch did not survive reopening the project")
 
 
+def check_workspace_type_collision(binary, card):
+    # DIRT uses Wave ID 10, while OBER uses Tracker ID 10. Give the compiled
+    # CHIP engine the same foreign-ID collision to exercise the real loader.
+    engines = card / "System/Synths"
+    engines.mkdir(parents=True)
+    header = struct.pack("<I4H8s24s16s", 0x4E595350, 1, 0, 10, 8,
+                         b"CHIP", b"CHIP", b"CHIP")
+    (engines / "CHIP.psyn").write_bytes(header)
+    run(binary, card, "ober-save", select_part(1) + "button 7\nbutton 0\nwait 12000\n")
+    workspace = card / "Workspace/1.patch"
+    if not workspace.read_bytes().startswith(integer(1, 10)):
+        raise AssertionError("Expected OBER's Tracker ID in the saved workspace patch")
+    frames = run(binary, card, "ober-reopen", select_part(1))
+    if "Synth 2 (OBER)" not in frames:
+        raise AssertionError("A foreign Wave ID replaced OBER while reopening its workspace patch")
+
+
 def check(binary, card):
     patches = card / "System/Synths/Patches" / "MINI"
     patches.mkdir(parents=True)
@@ -188,6 +205,7 @@ release pad 16
     bundled_card.mkdir()
     check_bundled_patches(binary, bundled_card)
     check_j106(binary, card / "j106")
+    check_workspace_type_collision(binary, card / "type-collision")
 
 
 if __name__ == "__main__":

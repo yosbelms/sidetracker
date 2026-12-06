@@ -731,35 +731,16 @@ bool Synth::loadPatchFromWorkspace(int part, std::optional<std::string> override
         wsPatchPath.insert(wsPatchPath.begin(), '/');
     }
     const int savedTypeId = readWorkspacePatchTypeId(filesystem, wsPatchPath);
-    if (savedTypeId > 0)
+    const auto savedType = static_cast<polysynth::InstrumentTypeId>(savedTypeId);
+    // Workspace patches are saved with runtime Tracker IDs. Wave IDs belong to
+    // imported patches and can collide (DIRT's Wave 10 is OBER's Tracker 10).
+    if (savedTypeId > 0 && std::ranges::find(synthTypes, savedType) != synthTypes.end() &&
+        savedType != parts[part].instrumentTypeId)
     {
-        polysynth::InstrumentTypeId resolvedId = parts[part].instrumentTypeId;
-        bool matched = false;
-        for (const auto& info : pluginTypes)
-        {
-            if (info.playTrackerTypeId == savedTypeId || info.waveTypeId == savedTypeId)
-            {
-                resolvedId = info.trackerTypeId;
-                matched = true;
-                break;
-            }
-        }
-        if (!matched)
-        {
-            const auto candidate = static_cast<polysynth::InstrumentTypeId>(savedTypeId);
-            if (std::ranges::find(synthTypes, candidate) != synthTypes.end())
-            {
-                resolvedId = candidate;
-                matched = true;
-            }
-        }
-        if (matched && resolvedId != parts[part].instrumentTypeId)
-        {
-            const int prevVoiceCount = parts[part].instrument->getVoiceCount();
-            setInstrumentType(part, resolvedId);
-            setVoiceCount(part, prevVoiceCount);
-            mtProject.values.synthPart[part].synthType = modelSetting(getInstrumentTypeIdx(part));
-        }
+        const int prevVoiceCount = parts[part].instrument->getVoiceCount();
+        setInstrumentType(part, savedType);
+        setVoiceCount(part, prevVoiceCount);
+        mtProject.values.synthPart[part].synthType = modelSetting(getInstrumentTypeIdx(part));
     }
 
     silencePart(part);
