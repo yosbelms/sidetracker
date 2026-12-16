@@ -4,6 +4,13 @@ All notable changes to the **Polyend Tracker Community Edition (CE)** firmware a
 
 ---
 
+## SideTracker 0.0.16 — 2026-12-15
+
+- Sync Tracker CE through `767e39f`, including Original Tracker USB audio fixes for iPadOS and macOS.
+- Bundle the factory PHZ phase-distortion synth and its 44 patches, updated licensing, and SD content version `20261215`.
+- Preserve SideTracker's reserved synth IDs, workspace patch resolution, master routing, and editing workflows.
+- Verify every prebuilt factory synth in release archives against the current source assets.
+
 ## SideTracker 0.0.15 — 2026-12-06
 
 0.0.14 was cancelled before publication after finding a workspace synth-ID collision.

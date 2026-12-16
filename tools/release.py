@@ -71,6 +71,9 @@ def verify_archive(path, version):
         for engine in ("CHIP", "OXIDE", "MINI", "OBER", "J106"):
             if not bundle.getinfo(f"SD/System/Synths/{engine}.psyn").file_size:
                 raise ValueError(f"Empty synth plugin: {engine}")
+        for source in (ROOT / "synth/prebuilt").glob("*.psyn"):
+            if bundle.read(f"SD/System/Synths/{source.name}") != source.read_bytes():
+                raise ValueError(f"Archive contains the wrong factory synth: {source.name}")
         marker = ROOT / "sd-card/System/version.txt"
         if bundle.read("SD/System/version.txt") != marker.read_bytes():
             raise ValueError("Archive contains the wrong SD content version")
