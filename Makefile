@@ -37,7 +37,7 @@ RELEASE_ZIP := $(EDITION_NAME)_$(RELEASE_VERSION).zip
 
 .DEFAULT_GOAL := all
 
-.PHONY: all original plus mini desktop desktop-check sd test host-test bench bench-m4 perf-gate ptfx psyn synth-host release-zip clean version bump-patch bump-minor
+.PHONY: all original plus mini mini-usb-debug plus-usb-debug desktop desktop-check sd test host-test bench bench-m4 perf-gate ptfx psyn synth-host release-zip clean version bump-patch bump-minor
 
 all: original plus mini
 
@@ -149,6 +149,65 @@ mini: sd synth-host psyn
 	@cp "$(IMX_DIR)/build-MINI/$(MINI_PTF)" "$(OUT_DIR)/$(MINI_PTF)"
 	@cp "$(OUT_DIR)/$(MINI_PTF)" "$(SD_DIR)/Firmware/$(MINI_PTF)"
 	@echo "-> Output: $(OUT_DIR)/$(MINI_PTF)"
+
+mini-usb-debug: sd synth-host psyn
+	@echo "=================================================================="
+	@echo " Building Tracker Mini (IMX, USB Debug Log) - $(EDITION_NAME) $(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH)$(MINI_BETA_SUFFIX) ($(BUILD_TAG))"
+	@echo "=================================================================="
+	@rm -f "$(IMX_DIR)/build-MINI-usbdebug/obj/source/PlatformImpl.o"
+	$(MAKE) -C "$(SYNTH_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		PLATFORM=IMX PRODUCT=TrackerPlus \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYDSP_DIR="$(SYNTH_DIR)"
+	$(MAKE) -C "$(CORE_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		PLATFORM=IMX PRODUCT=MINI \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYSYNTH_DIR="$(SYNTH_DIR)"
+	$(MAKE) -C "$(IMX_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		TRACKER_DIR="$(CORE_DIR)" \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYSYNTH_DIR="$(SYNTH_DIR)" \
+		PRODUCT=MINI \
+		BUILD_DIR=build-MINI-usbdebug \
+		CUSTOM_DEFINES="-DUSB_DEBUG_LOG" \
+		TARGET_POSTFIX="ST_$(MINI_POSTFIX)_usbdebug" \
+		BUILD_ID_STR="$(BUILD_ID_STR)"
+	@mkdir -p "$(OUT_DIR)"
+	@cp "$(IMX_DIR)/build-MINI-usbdebug/TrackerMini_ST_$(MINI_POSTFIX)_usbdebug.ptf" "$(OUT_DIR)/"
+	@echo "-> Output: $(OUT_DIR)/TrackerMini_ST_$(MINI_POSTFIX)_usbdebug.ptf"
+
+plus-usb-debug: sd synth-host psyn
+	@echo "=================================================================="
+	@echo " Building Tracker+ (IMX, USB Debug Log) - $(EDITION_NAME) $(PLUS_VER_MAJOR).$(PLUS_VER_MINOR).$(PLUS_VER_PATCH)$(PLUS_BETA_SUFFIX) ($(BUILD_TAG))"
+	@echo "=================================================================="
+	@rm -f "$(IMX_DIR)/build-PLUS-usbdebug/obj/source/PlatformImpl.o"
+	$(MAKE) -C "$(SYNTH_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		PLATFORM=IMX PRODUCT=TrackerPlus \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYDSP_DIR="$(SYNTH_DIR)"
+	$(MAKE) -C "$(CORE_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		PLATFORM=IMX PRODUCT=PLUS \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYSYNTH_DIR="$(SYNTH_DIR)"
+	$(MAKE) -C "$(IMX_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		TRACKER_DIR="$(CORE_DIR)" \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYSYNTH_DIR="$(SYNTH_DIR)" \
+		PRODUCT=PLUS \
+		BUILD_DIR=build-PLUS-usbdebug \
+		CUSTOM_DEFINES="-DUSB_DEBUG_LOG" \
+		TARGET_POSTFIX="ST_$(PLUS_POSTFIX)_usbdebug" \
+		BUILD_ID_STR="$(BUILD_ID_STR)"
+	@mkdir -p "$(OUT_DIR)"
+	@cp "$(IMX_DIR)/build-PLUS-usbdebug/TrackerPlus_ST_$(PLUS_POSTFIX)_usbdebug.ptf" "$(OUT_DIR)/"
+	@echo "-> Output: $(OUT_DIR)/TrackerPlus_ST_$(PLUS_POSTFIX)_usbdebug.ptf"
+
 
 ptfx: sd
 	@mkdir -p "$(ROOT_DIR)/editor-fx-sdk/build/System/Effects" "$(SD_DIR)/System/Effects"

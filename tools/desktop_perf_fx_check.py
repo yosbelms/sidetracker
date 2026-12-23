@@ -42,7 +42,7 @@ def check_config_round_trip(binary, card):
     values, size = groups[3]
     general, _ = groups[4]
     common, common_size = groups[-1]
-    assert data[7] == data[firmware + 6] == 10 and common_size == 4
+    assert data[7] == data[firmware + 6] == 10 and common_size == 6
     assert mix_file.read_bytes() == b"\x40"
 
     # Populate the legacy Performance fields as an older firmware would.
@@ -66,12 +66,26 @@ def check_config_round_trip(binary, card):
     # Reproduce the interim v11 image, then verify migration restores v10 bytes.
     inline = bytearray(saved)
     inline[7] = inline[firmware + 6] = 11
+    # Legacy common: size, slice count, audio mode, inline Mix, padding.
+    # These last two bytes now overlap the modern USB Speed field and padding.
     struct.pack_into("<H", inline, common, 6)
-    inline.extend((37, 0))
+    inline[common + 4:common + 6] = bytes((37, 0))
     config.write_bytes(inline)
     run(binary, card, "assert-perf-fx-mix 37\n")
     assert config.read_bytes() == saved
     assert mix_file.read_bytes() == bytes([37])
+
+    # Old 28-channel mode IDs migrate without requiring a user reselection.
+    for old_mode, new_mode in ((2, 3), (3, 5)):
+        legacy = bytearray(saved[:common + 4])
+        struct.pack_into("<H", legacy, common, 4)
+        legacy[common + 3] = old_mode
+        config.write_bytes(legacy)
+        run(binary, card, "assert-perf-fx-mix 37\n")
+        upgraded = config.read_bytes()
+        assert config_groups(upgraded)[-1][1] == 6
+        assert upgraded[common + 3] == new_mode
+        assert upgraded[common + 4] == 0
 
     # Older firmware can replace the shared config without losing the CE mix.
     config.write_bytes(saved)

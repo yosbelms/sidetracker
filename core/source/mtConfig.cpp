@@ -13,6 +13,7 @@
 
 #include "convertOldFileVersionVolume.h"
 #include "mtConfig.h"
+#include "UsbConfigCompatibility.h"
 #include "mtAudioEngine.h"
 #include "mtSequencer.h"
 
@@ -29,6 +30,8 @@ static FileSystem* configFileSystem;
 static constexpr char kPerfFxMixPath[] = "/.tracker-ce-perf-mix";
 static constexpr uint8_t kDefaultPerfFxMix = 100;
 static constexpr uint8_t kInlinePerfFxMixVersion = 11;
+static_assert(offsetof(strMtConfig::strCommonValues, usbSpeedMode) ==
+              usbConfigCompatibility::kLegacyCommonBytes);
 static uint8_t perfFxMix = kDefaultPerfFxMix;
 static bool perfFxMixLoaded = false;
 static bool perfFxMixDirty = false;
@@ -199,6 +202,7 @@ static void writeSharedConfig()
 void readConfig()
 {
     uint8_t inlineMix = kDefaultPerfFxMix;
+    mtConfig.common.usbSpeedMode = 0;
     bool isCorrect = configManager->readData(0, &mtConfig.header, sizeof(mtConfig.header));
 
     if (!isCorrect)
@@ -237,19 +241,31 @@ void readConfig()
                 size < sizeof(size) || size > limit - offset)
                 break;
 
-            const auto bytes = std::min(size, eepromStructsSizes[i]);
+            const bool isCommon = i == eepromStructsCount - 1;
+            const bool inlineCommon = isCommon &&
+                mtConfig.header.version == kInlinePerfFxMixVersion &&
+                mtConfig.firmware.eepromStructVer == kInlinePerfFxMixVersion &&
+                size == usbConfigCompatibility::kInlineMixCommonBytes;
+            const auto bytes = std::min<uint16_t>(size, inlineCommon
+              ? usbConfigCompatibility::kLegacyCommonBytes : eepromStructsSizes[i]);
             if (!configManager->readData(offset, eepromStructsPtr[i], bytes))
                 break;
 
-            if (i == eepromStructsCount - 1 &&
-                mtConfig.header.version == kInlinePerfFxMixVersion &&
-                mtConfig.firmware.eepromStructVer == kInlinePerfFxMixVersion &&
-                size == sizeof(mtConfig.common) + 2)
+            if (inlineCommon)
             {
                 uint8_t savedMix;
-                if (configManager->readData(offset + sizeof(mtConfig.common), &savedMix, sizeof(savedMix)) &&
+                if (configManager->readData(offset + usbConfigCompatibility::kLegacyCommonBytes, &savedMix, sizeof(savedMix)) &&
                     savedMix <= kDefaultPerfFxMix)
                     inlineMix = savedMix;
+            }
+            if (isCommon && (inlineCommon || size < sizeof(mtConfig.common)))
+            {
+#ifdef PLATFORM_IMX
+                mtConfig.common.usbAudioMode =
+                  usbConfigCompatibility::upgradeLegacyImxAudioMode(mtConfig.common.usbAudioMode);
+#endif
+                mtConfig.common.usbSpeedMode = 0;
+                saveConfigAtEnd = true;
             }
             offset += size;
         }
@@ -515,8 +531,26 @@ void checkConfig()
     else if (mtConfig.common.equalSliceNumber > 48)
         mtConfig.common.equalSliceNumber = 8;
 
+#ifdef PLATFORM_IMX
+    if (mtConfig.common.usbAudioMode >= 6)
+        mtConfig.common.usbAudioMode = 0;
+#else
     if (mtConfig.common.usbAudioMode >= 4)
         mtConfig.common.usbAudioMode = 0;
+#endif
+
+    if (mtConfig.common.usbSpeedMode >= 2)
+        mtConfig.common.usbSpeedMode = 0;
+
+#ifdef PLATFORM_IMX
+    if (mtConfig.common.usbSpeedMode == 1)
+    {
+        if (mtConfig.common.usbAudioMode == 3)
+            mtConfig.common.usbAudioMode = 2;
+        else if (mtConfig.common.usbAudioMode == 5)
+            mtConfig.common.usbAudioMode = 4;
+    }
+#endif
 
     // TODO dodac zapis spowrotem do configu jesli np przy sprawdzaniu wazne dane sie nie zgadzały
     // TODO
@@ -616,6 +650,7 @@ void resetConfig()
     // common ----------------------------------------
     mtConfig.common.equalSliceNumber = 8;
     mtConfig.common.usbAudioMode = 0;
+    mtConfig.common.usbSpeedMode = 0;
 }
 
 uint16_t sizes[10];
