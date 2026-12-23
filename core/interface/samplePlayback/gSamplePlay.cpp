@@ -75,7 +75,8 @@ void cSamplePlayback::initDisplayControls()
     playModeList.linesCount = 8;
     // start() picks the instrument, and it runs after this on the first visit to the screen.
     // showPlayModeList() sets the real position before the list is drawn.
-    playModeList.start = editorInstrument ? editorInstrument->playMode : playModeSingleShot;
+    playModeList.start = samplePlaybackModes::indexOf(
+      editorInstrument ? editorInstrument->playMode : playModeSingleShot);
     playModeList.length = playModeCount;
     playModeList.data = playModeNames;
     prop.x = (800 / 8) * 6 + 1;
@@ -273,14 +274,16 @@ void cSamplePlayback::showDefaultScreen()
             display.setControlText(label[1], "Start");
             display.setControlText(label[2], "");
             display.setControlText(label[3], "");
-            display.setControlText(label[4], "End");
+            display.setControlText(label[4], editorInstrument->playMode == playModeQuantumLoop
+                                               ? "Freeze" : "End");
             display.setControlText(label[5], "Zoom");
 
             display.setControlShow(pointsControl);
             display.refreshControl(pointsControl);
 
-            if ((editorInstrument->playMode == playModeSingleShot) ||
-                (editorInstrument->playMode == playModeWavetable))
+            if (editorInstrument->playMode == playModeSingleShot ||
+                editorInstrument->playMode == playModeQuantumLoop ||
+                editorInstrument->playMode == playModeWavetable)
             {
                 hideLoopPoints();
             }
@@ -289,6 +292,12 @@ void cSamplePlayback::showDefaultScreen()
                 showLoopPoints();
             }
 
+            if (editorInstrument->playMode == playModeQuantumLoop)
+            {
+                display.setControlText(label[2], "Decay");
+                display.setControlText(label[3], "Variation");
+                showQuantumValues();
+            }
             showStartPointValue();
             showEndPointValue();
             showLoopPoint1Value();
@@ -450,7 +459,7 @@ void cSamplePlayback::showZoomValue()
 
 void cSamplePlayback::showPlayModeList()
 {
-    playModeList.start = editorInstrument->playMode;
+    playModeList.start = samplePlaybackModes::indexOf(editorInstrument->playMode);
     playModeList.length = playModeCount;
     playModeList.linesCount = 9;
     playModeList.data = playModeNames;
@@ -508,9 +517,25 @@ void cSamplePlayback::showEndPointValue()
     display.refreshControl(pointsControl);
 }
 
+void cSamplePlayback::showQuantumValues()
+{
+    const auto decay = editorInstrument->quantumDecay();
+    if (decay == 0)
+        snprintf(quantumDecayText, sizeof(quantumDecayText), "Infinite");
+    else
+        snprintf(quantumDecayText, sizeof(quantumDecayText), "%.1f s", decay * 0.5f);
+    snprintf(quantumVariationText, sizeof(quantumVariationText), "%u%%",
+             unsigned(editorInstrument->quantumVariation()));
+    display.setControlText2(label[2], quantumDecayText);
+    display.setControlText2(label[3], quantumVariationText);
+    display.refreshControl(label[2]);
+    display.refreshControl(label[3]);
+}
+
 void cSamplePlayback::showLoopPoint1Value()
 {
-    if (editorInstrument->playMode == playModeSingleShot)
+    if (editorInstrument->playMode == playModeSingleShot ||
+        editorInstrument->playMode == playModeQuantumLoop)
     {
         return;
     }
@@ -539,7 +564,8 @@ void cSamplePlayback::showLoopPoint1Value()
 
 void cSamplePlayback::showLoopPoint2Value()
 {
-    if (editorInstrument->playMode == playModeSingleShot)
+    if (editorInstrument->playMode == playModeSingleShot ||
+        editorInstrument->playMode == playModeQuantumLoop)
     {
         return;
     }

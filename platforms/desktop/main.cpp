@@ -402,6 +402,9 @@ int run(const Options& options)
                     int minimum = 0;
                     if (!(fields >> minimum) || headlessPeak < minimum)
                         throw std::runtime_error("Unexpected audio peak: " + std::to_string(headlessPeak));
+                    int maximum = 0;
+                    if ((fields >> maximum) && headlessPeak > maximum)
+                        throw std::runtime_error("Unexpected audio peak: " + std::to_string(headlessPeak));
                 }
                 else if (command == "import")
                 {

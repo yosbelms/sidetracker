@@ -16,6 +16,8 @@ Welcome to the official documentation for **Polyend Tracker Community Edition (C
   * Software and codec effects, master and stem capture points, and USB audio.
 * **[Sample Editor, ST effects, and patches](sample_editor.md)**
   * Waveform tools, effect chains, and installing the showcase pack.
+* **[Quantum Loop playback](quantum_loop.md)**
+  * Sustain a sample at Freeze, shape its Decay and Variation, and retain the original audio.
 * **[MINI, OBER, and J106 synths and patches](custom_synth_sdk.md)**
   * Select the SideTracker synths and install their SD patch packs.
 * **[Custom Themes & Fonts (`docs/custom_themes_and_fonts.md`)](custom_themes_and_fonts.md)**

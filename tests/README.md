@@ -16,6 +16,12 @@ files, SD streaming across buffer boundaries, envelopes, scales, beat-slice note
 mapping, natural sorting and seeded random values. `perf_tools_test.py` checks
 the performance gate's rejection paths.
 
+Quantum Loop tests cover the original attack, sustained output, smooth transitions,
+short selections and extreme pitches, stereo alignment, voice independence, deterministic
+reset, selection boundaries, DC suppression, decay timing, live variation changes,
+and parameter persistence in the unchanged instrument file layout.
+Hardware CPU profiling and listening checks are still required for this playback mode.
+
 Sample-editor tests also cover chain ordering, bypass, duplicates, generation,
 chain validation, invalidation/cancellation, real built-in DSP boundaries and
 reset behavior, native generator callbacks through the modular adapter, and

@@ -4,6 +4,14 @@ All notable changes to the **Polyend Tracker Community Edition (CE)** firmware a
 
 ---
 
+## SideTracker 0.0.17 — 2026-12-22
+
+- Add Quantum Loop to Sample Playback, immediately after Pingpong Loop: play the original attack, then sustain the region before Freeze without editing sample audio.
+- Add saved Decay and Variation controls, live changes, Delete resets, and automatic RAM loading for streamed samples.
+- Preserve existing playback IDs, Slice and Beat Slice processing, Granular settings, and the instrument file layout.
+- Add DSP and playback-list regression coverage and a Quantum Loop guide on the website and in the documentation.
+- Hardware listening and CPU profiling of Quantum Loop remain pending on all models.
+
 ## SideTracker 0.0.16 — 2026-12-15
 
 - Sync Tracker CE through `767e39f`, including Original Tracker USB audio fixes for iPadOS and macOS.

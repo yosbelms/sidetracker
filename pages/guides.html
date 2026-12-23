@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="How to use SideTracker’s Performance FX, master routing and exports, Sample Editor chains, and synth engines.">
+  <meta name="description" content="How to use SideTracker’s Performance FX, master routing and exports, Sample Editor chains, Quantum Loop playback, and synth engines.">
   <title>SideTracker · Feature guides</title>
   <link rel="icon" href="assets/st.png" type="image/png">
   <link rel="stylesheet" href="style.css">
@@ -28,6 +28,7 @@
         <a href="#pattern-and-mixer">Pattern and mixer</a>
         <a href="#master-routing">Master routing and exports</a>
         <a href="#sample-editor">Sample Editor</a>
+        <a href="#quantum-loop">Quantum Loop</a>
         <a href="#synth-engines">Synth engines</a>
       </nav>
     </div>
@@ -156,6 +157,37 @@
         <img src="assets/sample-effects.webp" width="800" height="480" loading="lazy" alt="Sample Editor Effects view with ST Texture in the chain and its Type choices in the Value column.">
         <figcaption>The four-column Effects editor with ST Texture selected</figcaption>
       </figure>
+    </section>
+
+    <section class="guide-section" id="quantum-loop" aria-labelledby="quantum-title">
+      <div>
+        <h2 id="quantum-title">Quantum Loop</h2>
+        <p>In <strong>Sample Playback → Play Mode</strong>, choose <strong>Quantum Loop</strong>, immediately after Pingpong Loop. The sample plays its original attack, then sustains the sound just before <strong>Freeze</strong>. Try it on a short instrument note, a vocal texture, or a recorded reverb tail.</p>
+        <ol>
+          <li>Set <strong>Start (F2)</strong> and <strong>Freeze (F5)</strong>. Use <strong>Zoom (F6)</strong> for precision, then hold <strong>Preview (F1)</strong> to audition. Moving these points applies on the next note.</li>
+          <li>Select <strong>Decay (F3)</strong> or <strong>Variation (F4)</strong> and use the wheel or arrows. Both affect the sounding sustain. Press <strong>Delete</strong> to reset the selected control.</li>
+          <li>Play the instrument from pads, MIDI or a pattern. The amplitude envelope still applies, and the controls save with the instrument and project.</li>
+        </ol>
+        <p>The mode leaves the source audio unchanged and requires the sample to fit in RAM. A streamed sample loads into RAM when selected; if memory is insufficient, the previous mode stays active. Slice, Beat Slice and Granular remain separate playback choices.</p>
+        <p><a href="https://github.com/yosbelms/sidetracker/blob/main/docs/quantum_loop.md">Read the Quantum Loop guide</a></p>
+      </div>
+      <div>
+        <figure>
+          <img src="assets/quantum-loop.png" width="800" height="480" loading="lazy" alt="Sample Playback with Quantum Loop selected after Pingpong Loop, showing Decay set to Infinite and Variation at 50%.">
+          <figcaption>Quantum Loop in Sample Playback, with Decay and Variation controls</figcaption>
+        </figure>
+        <table>
+          <caption>Shape the sustain</caption>
+          <thead>
+            <tr><th scope="col">Control</th><th scope="col">Range and behavior</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Decay</th><td><strong>Infinite</strong>, or <strong>0.5–60 seconds</strong> in half-second steps. The fade begins at Freeze, independently of note pitch and attack length. Delete restores Infinite.</td></tr>
+            <tr><th scope="row">Variation</th><td><strong>0–100%</strong>. At 0%, the same window repeats; higher values choose fragments from a wider region before Freeze. Delete restores 50%.</td></tr>
+          </tbody>
+        </table>
+        <p><strong>Starting point:</strong> place Freeze inside an audible part of the sample, hold Preview, then compare Variation at 0%, 50% and 100%. Choose a timed Decay for an extended, fading tail.</p>
+      </div>
     </section>
 
     <section class="guide-section" id="synth-engines" aria-labelledby="synth-title">

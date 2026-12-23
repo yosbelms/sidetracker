@@ -14,6 +14,7 @@
 #include "mtSliceManager.h"
 #include "VoiceStreamManager.h"
 #include <cmath>
+#include "interruptsControl.h"
 
 #include <cr_section_macros.h>
 
@@ -23,6 +24,23 @@ cSamplePlayback samplePlayback;
 static cSamplePlayback* SP = &samplePlayback;
 
 extern strMtProject mtProject;
+
+static void modQuantumControl(uint8_t control, int16_t delta, bool reset = false)
+{
+    auto& instrument = *SP->editorInstrument;
+    uint8_t decay = instrument.quantumDecay();
+    uint8_t variation = instrument.quantumVariation();
+    if (control == 2)
+        decay = reset ? 0 : clamp<int>(int(decay) + delta, 0, strInstrument::kQuantumMaxDecay);
+    else
+        variation = reset ? strInstrument::kQuantumDefaultVariation
+                        : clamp<int>(int(variation) + delta, 0, 100);
+    DISABLE_AUDIO_INTERRUPTS();
+    instrument.setQuantumSettings(decay, variation);
+    ENABLE_AUDIO_INTERRUPTS();
+    SP->showQuantumValues();
+    newFileManager.setInstrumentStructChanged(mtProject.values.lastUsedInstrument);
+}
 
 static void functPlayAction();
 static void functRecAction();
@@ -403,7 +421,8 @@ void cSamplePlayback::setAutoSlicePopupFunct()
 
 void cSamplePlayback::processPoints()
 {
-    points.pointsType = editorInstrument->playMode;
+    points.pointsType = editorInstrument->playMode == playModeQuantumLoop
+                          ? playModeSingleShot : editorInstrument->playMode;
 
     if (editorInstrument->startPoint >= zoom.zoomStart &&
         editorInstrument->startPoint <= zoom.zoomEnd)
@@ -472,11 +491,11 @@ void cSamplePlayback::selectCorrectPoints()
     }
     else if (selectedPlace == 2)
     {
-        points.selected = selectLoop1;
+        points.selected = editorInstrument->playMode == playModeQuantumLoop ? 0 : selectLoop1;
     }
     else if (selectedPlace == 3)
     {
-        points.selected = selectLoop2;
+        points.selected = editorInstrument->playMode == playModeQuantumLoop ? 0 : selectLoop2;
     }
     else if (selectedPlace == 4)
     {
@@ -568,7 +587,7 @@ void cSamplePlayback::listPlayMode()
 {
     for (uint8_t i = 0; i < playModeCount; i++)
     {
-        playModeNames[i] = (char*)&playModeFunctLabels[i][0];
+        playModeNames[i] = (char*)&playModeFunctLabels[samplePlaybackModes::at(i)][0];
     }
 }
 
@@ -884,6 +903,20 @@ static void functButton1(uint8_t state)
 
 static void functButton2(uint8_t state)
 {
+    if (SP->editorInstrument->playMode == playModeQuantumLoop)
+    {
+        if (state == buttonPress || state == UINT8_MAX)
+        {
+            SP->cancelMultiFrame();
+            SP->clearAllNodes();
+            SP->selectedPlace = 2;
+            SP->points.selected = 0;
+            SP->refreshPoints = 1;
+            SP->activateLabelsBorder();
+        }
+        return;
+    }
+
     if ((state > buttonPress) && (state != UINT8_MAX))
     {
         return;
@@ -979,6 +1012,20 @@ static void functButton2(uint8_t state)
 
 static void functButton3(uint8_t state)
 {
+    if (SP->editorInstrument->playMode == playModeQuantumLoop)
+    {
+        if (state == buttonPress || state == UINT8_MAX)
+        {
+            SP->cancelMultiFrame();
+            SP->clearAllNodes();
+            SP->selectedPlace = 3;
+            SP->points.selected = 0;
+            SP->refreshPoints = 1;
+            SP->activateLabelsBorder();
+        }
+        return;
+    }
+
     if ((state > buttonPress) && (state != UINT8_MAX))
     {
         return;
@@ -1235,6 +1282,13 @@ static void functPlayMode(uint8_t button)
 
 static void functEncoder(int16_t value)
 {
+    if (SP->editorInstrument->playMode == playModeQuantumLoop &&
+        (SP->selectedPlace == 2 || SP->selectedPlace == 3))
+    {
+        modQuantumControl(SP->selectedPlace, value);
+        return;
+    }
+
     if (SP->frameData.multiSelActiveNum != 0)
     {
         SP->stepThroughNodes(value);
@@ -1584,6 +1638,13 @@ static void functRight()
 
 static void functUp()
 {
+    if (SP->editorInstrument->playMode == playModeQuantumLoop &&
+        (SP->selectedPlace == 2 || SP->selectedPlace == 3))
+    {
+        modQuantumControl(SP->selectedPlace, 1);
+        return;
+    }
+
     if (SP->frameData.multiSelActiveNum != 0)
     {
         SP->stepThroughNodes(1);
@@ -1686,6 +1747,13 @@ static void functUp()
 
 static void functDown()
 {
+    if (SP->editorInstrument->playMode == playModeQuantumLoop &&
+        (SP->selectedPlace == 2 || SP->selectedPlace == 3))
+    {
+        modQuantumControl(SP->selectedPlace, -1);
+        return;
+    }
+
     if (SP->frameData.multiSelActiveNum != 0)
     {
         SP->stepThroughNodes(-1);
@@ -1854,12 +1922,8 @@ static void changePlayModeSelection(int16_t value)
     value = clamp<int>(value, -4, 4);
     uint8_t prevPlayMode = SP->editorInstrument->playMode;
 
-    if (SP->editorInstrument->playMode + value < 0)
-        SP->editorInstrument->playMode = 0;
-    else if (SP->editorInstrument->playMode + value > playModeCount - 1)
-        SP->editorInstrument->playMode = playModeCount - 1;
-    else
-        SP->editorInstrument->playMode += value;
+    const int currentIndex = samplePlaybackModes::indexOf(prevPlayMode);
+    SP->editorInstrument->playMode = samplePlaybackModes::at(currentIndex + value);
 
     if (!isPlayModeStreamable(SP->editorInstrument->playMode) &&
         mtProject.values.lastUsedInstrument < kSampleInstrumentsCount &&
@@ -1931,11 +1995,13 @@ static void changePlayModeSelection(int16_t value)
         SP->loadedInstrumentType = SP->editorInstrument->sample.type;
     }
 
-    if (((SP->editorInstrument->playMode == playModeSingleShot) && (value < 0)) ||
+    if (SP->editorInstrument->playMode == playModeQuantumLoop ||
+        ((SP->editorInstrument->playMode == playModeSingleShot) && (value < 0)) ||
         ((SP->editorInstrument->playMode == playModeSlice) && (value > 0)))
     {
         SP->hideLoopPoints();
-        if (SP->editorInstrument->playMode == playModeSingleShot)
+        if (SP->editorInstrument->playMode == playModeSingleShot ||
+            SP->editorInstrument->playMode == playModeQuantumLoop)
             SP->refreshPoints = 1;
     }
     else
@@ -1987,7 +2053,7 @@ static void changePlayModeSelection(int16_t value)
     newFileManager.setInstrumentStructChanged(mtProject.values.lastUsedInstrument);
 
     display.setControlValue(SP->playModeListControl,
-                            SP->editorInstrument->playMode + SP->editorInstrument->sample.type);
+                            samplePlaybackModes::indexOf(SP->editorInstrument->playMode));
     display.refreshControl(SP->playModeListControl);
 
     SP->showDefaultScreen();
@@ -2013,8 +2079,9 @@ static void modStartPoint(int16_t value)
         SP->editorInstrument->startPoint = SP->editorInstrument->endPoint - 2;
     }
 
-    if ((SP->editorInstrument->playMode != playModeSingleShot) &&
-        (SP->editorInstrument->playMode != playModeWavetable))
+    if (SP->editorInstrument->playMode != playModeSingleShot &&
+        SP->editorInstrument->playMode != playModeQuantumLoop &&
+        SP->editorInstrument->playMode != playModeWavetable)
     {
         if (SP->editorInstrument->startPoint >= SP->editorInstrument->loopPoint1)
         {
@@ -2082,7 +2149,8 @@ static void modEndPoint(int16_t value)
         SP->editorInstrument->endPoint = SP->editorInstrument->startPoint + 2;
     }
 
-    if (SP->editorInstrument->playMode != playModeSingleShot)
+    if (SP->editorInstrument->playMode != playModeSingleShot &&
+        SP->editorInstrument->playMode != playModeQuantumLoop)
     {
         if (SP->editorInstrument->endPoint < SP->editorInstrument->loopPoint2)
         {
@@ -2133,6 +2201,7 @@ static void modEndPoint(int16_t value)
 
 static void modLoopPoint1(int16_t value)
 {
+    if (SP->editorInstrument->playMode == playModeQuantumLoop) return;
     uint16_t move_step = SP->zoom.zoomWidth / 600;
     value = value * move_step;
 
@@ -2169,6 +2238,7 @@ static void modLoopPoint1(int16_t value)
 
 static void modLoopPoint2(int16_t value)
 {
+    if (SP->editorInstrument->playMode == playModeQuantumLoop) return;
     uint16_t move_step = SP->zoom.zoomWidth / 600;
     value = value * move_step;
 
@@ -2689,6 +2759,11 @@ void cSamplePlayback::modSlicePlayThru(int16_t val)
 
 void cSamplePlayback::setDefault(uint8_t pos)
 {
+    if (editorInstrument->playMode == playModeQuantumLoop && (pos == 2 || pos == 3))
+    {
+        modQuantumControl(pos, 0, true);
+        return;
+    }
     if (slice2ndScreenActive())
     {
         if (SP->selectedPlace == 2)
@@ -2773,8 +2848,9 @@ void cSamplePlayback::setDefaultStartPoint()
     uint16_t dif;
     editorInstrument->startPoint = defaultInstrumentParams.startPoint;
 
-    if ((editorInstrument->playMode != playModeSingleShot) &&
-        (editorInstrument->playMode != playModeWavetable))
+    if (editorInstrument->playMode != playModeSingleShot &&
+        editorInstrument->playMode != playModeQuantumLoop &&
+        editorInstrument->playMode != playModeWavetable)
     {
         if (editorInstrument->startPoint >= editorInstrument->loopPoint1)
         {
@@ -2885,7 +2961,8 @@ void cSamplePlayback::setDefaultEndPoint()
 
     SP->editorInstrument->endPoint = defaultInstrumentParams.endPoint;
 
-    if (SP->editorInstrument->playMode != playModeSingleShot)
+    if (SP->editorInstrument->playMode != playModeSingleShot &&
+        SP->editorInstrument->playMode != playModeQuantumLoop)
     {
         if (SP->editorInstrument->endPoint < SP->editorInstrument->loopPoint2)
         {

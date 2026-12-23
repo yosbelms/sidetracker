@@ -396,6 +396,7 @@ enum instrumentPlayMode
     playModeBeatSlice,
     playModeWavetable, // tylko na uzytek interface - sample type obsługuje to w silniku
     playModeGranular,
+    playModeQuantumLoop, // Append only: existing instrument playback IDs stay unchanged.
     playModeCount
 };
 
@@ -635,7 +636,27 @@ struct strInstrument
 
     } sample;
 
+    // Legacy name bytes 0..2 are unused; byte 3 retains the stream preference.
     char name[4];
+
+    static constexpr uint8_t kQuantumDefaultVariation = 50;
+    static constexpr uint8_t kQuantumMaxDecay = 120; // Half-second units; 0 = Infinite.
+    bool hasQuantumSettings() const
+    {
+        return name[0] == 'Q' && (uint8_t(name[2]) & 0x80) &&
+               (uint8_t(name[2]) & 0x7f) <= 100 && uint8_t(name[1]) <= kQuantumMaxDecay;
+    }
+    uint8_t quantumDecay() const { return hasQuantumSettings() ? uint8_t(name[1]) : 0; }
+    uint8_t quantumVariation() const
+    {
+        return hasQuantumSettings() ? uint8_t(name[2]) & 0x7f : kQuantumDefaultVariation;
+    }
+    void setQuantumSettings(uint8_t decay, uint8_t variation)
+    {
+        name[1] = char(decay > kQuantumMaxDecay ? kQuantumMaxDecay : decay);
+        name[2] = char(0x80 | (variation > 100 ? 100 : variation));
+        name[0] = 'Q';
+    }
 
     static constexpr char kStreamPrefMagic = 'S';
     bool isStreamPreferred() const { return name[3] == kStreamPrefMagic; }
@@ -807,7 +828,8 @@ static constexpr uint32_t kClmtElementCount = 64;
 
 inline bool isPlayModeStreamable(uint8_t playMode)
 {
-    if (playMode == playModeWavetable || playMode == playModeGranular)
+    if (playMode == playModeWavetable || playMode == playModeGranular ||
+        playMode == playModeQuantumLoop)
     {
         return false;
     }

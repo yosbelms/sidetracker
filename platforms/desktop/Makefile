@@ -47,6 +47,7 @@ ifeq ($(DESKTOP_MODEL),plus)
 endif
 	python3 $(ROOT)/tools/desktop_theme_check.py $<
 	python3 $(ROOT)/tools/desktop_master_check.py $<
+	python3 $(ROOT)/tools/desktop_quantum_loop_check.py $< --output $(OUT)
 	python3 $(ROOT)/tools/desktop_fx_chain_check.py $< --output $(OUT)
 
 sd:

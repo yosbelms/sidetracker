@@ -28,6 +28,7 @@
 #define play_memory_h_
 
 #include "AudioStream.h"
+#include "QuantumLoop.h"
 #include "VoiceStreamManager.h"
 #include "amplifier.h"
 #include "mtStructs.h"
@@ -240,6 +241,7 @@ class AudioPlayMemory : public AudioStream
     void playBeatSlice(uint8_t instrIdx, int8_t note);
     void playGranular(uint8_t instrIdx, int8_t note);
     void playWavetable(uint8_t instrIdx, int8_t note);
+    void playQuantumLoop(uint8_t instrIdx, int8_t note);
     // UPDATE OBSLUGA OGÓLNA
 
     // UPDATE Z PODZIALEM NA TRYBY
@@ -251,6 +253,9 @@ class AudioPlayMemory : public AudioStream
     audio_block_t* updateBeatSlice();
     audio_block_t* updateGranular();
     audio_block_t* updateWavetable();
+    audio_block_t* updateQuantumLoop();
+    QuantumLoop quantumLoop;
+    uint8_t quantumDecaySetting = 0, quantumVariationSetting = 50;
 
     // singleShot
     audio_block_t* updateSingleShotNormal();

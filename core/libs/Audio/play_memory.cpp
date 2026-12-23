@@ -156,6 +156,7 @@ AUDIO_CORE_RAM void AudioPlayMemory::update(void)
         case playModeBeatSlice: block = updateBeatSlice(); break;
         case playModeGranular: block = updateGranular(); break;
         case playModeWavetable: block = updateWavetable(); break;
+        case playModeQuantumLoop: block = updateQuantumLoop(); break;
         default: break;
     }
 
@@ -206,6 +207,7 @@ AUDIO_CORE_FLASH uint8_t AudioPlayMemory::play(uint8_t instrIdx, int8_t note)
         case playModeBeatSlice: playBeatSlice(instrIdx, note); break;
         case playModeGranular: playGranular(instrIdx, note); break;
         case playModeWavetable: playWavetable(instrIdx, note); break;
+        case playModeQuantumLoop: playQuantumLoop(instrIdx, note); break;
         default: return 0;
     }
 
@@ -479,6 +481,7 @@ void AudioPlayMemory::stop(void)
     //	__disable_irq();
     AudioNoInterrupts();
     playing = 0;
+    quantumLoop.stop();
     if (channel == 0 && voiceIndex >= 0)
     {
         voiceStreamManager.notifyNoteOff((uint8_t)voiceIndex);
@@ -1165,7 +1168,8 @@ void AudioPlayMemory::refreshStartParameters()
     currentSampleLength = mtProject.instrument[currentInstrIdx].sample.length;
 
     currentIsStreamed = (currentPlayMode != playModeWavetable &&
-                         currentPlayMode != playModeGranular) &&
+                         currentPlayMode != playModeGranular &&
+                         currentPlayMode != playModeQuantumLoop) &&
                         mtProject.sampleMemory[currentInstrIdx].isStreamed;
     currentPreCacheFrames = mtProject.sampleMemory[currentInstrIdx].preCacheFrames;
     currentSliceCacheAddress = nullptr;

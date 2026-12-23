@@ -6,6 +6,7 @@
 #### User Guides
 * **[Perf FX](perf_fx)**
 * **[Sample Editor, ST Effects & Presets](sample_editor)**
+* **[Quantum Loop Playback](quantum_loop)**
 * **[Custom Themes & Fonts](custom_themes_and_fonts)**
 * **[Wavetable Envelopes & LFOs](wavetable_envelopes)**
 * **[File Manager & File Viewer](info_viewer)**

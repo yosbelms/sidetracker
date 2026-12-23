@@ -6,6 +6,7 @@
 #include "mtSequencer.h"
 
 #include "mtStructs.h"
+#include "SamplePlaybackModes.h"
 
 #undef MAX_SELECT_NODES
 #define MAX_SELECT_NODES 4
@@ -13,6 +14,7 @@
 const char playModeFunctLabels[playModeCount][15] = {
     "1-Shot", "Forward Loop", "Backward Loop", "Pingpong Loop",
     "Slice",  "Beat Slice",   "Wavetable",     "Granular",
+    "Quantum Loop",
 
 };
 
@@ -88,6 +90,9 @@ class cSamplePlayback : public ModuleBase
     char equalSliceNumberText[8];
     void showStartPointValue();
     void showEndPointValue();
+    void showQuantumValues();
+    char quantumDecayText[16];
+    char quantumVariationText[16];
     void showLoopPoint1Value();
     void showLoopPoint2Value();
     void showSlicesSelectValue();
