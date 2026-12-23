@@ -51,3 +51,15 @@ This comparison uses Polyend Tracker CE at [`dbfa648`](https://github.com/polyen
 | **Post-codec recording** | The offline exporter captures audio before the codec DSP. | **Record Output** captures the song in real time after the codec’s Space, Bass Boost, and EQ. The codec return replaces Line In and Mic for the take. |
 
 [Original Tracker CE audio engine](https://github.com/polyend/tracker-ce/blob/dbfa648b92e4033a2d5308459bbe05bc92b78ec5/core/AudioEngine/mtAudioEngine.cpp) · [Original Tracker CE exporter](https://github.com/polyend/tracker-ce/blob/dbfa648b92e4033a2d5308459bbe05bc92b78ec5/core/Exporter/mtAudioExport.cpp)
+
+## USB compatibility modes (0.0.18)
+
+On Tracker+ and Mini, **Config → USB → Speed** selects **High-Speed** (default)
+or **Full-Speed** for hosts such as OP-XY. **Audio** offers stereo Output and
+stereo In/Out alongside the 28-channel modes. Full-Speed uses stereo audio;
+selecting a 28-channel mode switches to High-Speed. In either output mode,
+channels 1–2 carry SideTracker's final digital master. Separate upstream track,
+synth and return pairs are available in the 28-channel modes.
+
+Older saved multitrack choices migrate automatically. USB-host compatibility and
+physical streamed-sample playback still require testing on the target hardware.

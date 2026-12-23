@@ -125,10 +125,11 @@
             <tr><th scope="row">Pattern and Selection</th><td>After Perf FX and before Master Saturation and Limiter. Includes Delay, Reverb, and sequenced Perf FX.</td></tr>
             <tr><th scope="row">Song and stem <code>master.wav</code></th><td>Final digital master after the Limiter and before codec DSP.</td></tr>
             <tr><th scope="row">Individual stems</th><td>Tracks and synths retain their instrument processing, gain, and pan. Delay and Reverb have separate return files. All of these taps are upstream of Perf FX.</td></tr>
-            <tr><th scope="row">USB on Tracker+ and Mini</th><td>Channels 1–2 carry the final digital master. Separate track, synth, and effect return pairs use upstream taps.</td></tr>
+            <tr><th scope="row">USB on Tracker+ and Mini</th><td>Stereo modes carry the final digital master. In 28-channel modes, channels 1–2 carry that master and separate track, synth, and effect return pairs use upstream taps.</td></tr>
             <tr><th scope="row">Record Output</th><td>After Space, Bass Boost, and EQ, before the DAC and headphone Volume.</td></tr>
           </tbody>
         </table>
+        <p>In <strong>Config → USB</strong>, select stereo or 28-channel Audio. <strong>Speed</strong> offers High-Speed or Full-Speed for hosts such as OP-XY. Full-Speed uses stereo; choosing 28 channels switches to High-Speed. Older multitrack selections migrate automatically.</p>
         <p><a href="#render-fader-bypass">Render fader bypass</a> sets sample-track faders to 0 dB for Pattern and Selection, including post-fader sends. Offline exports mute monitored Line In.</p>
       </div>
       <div>

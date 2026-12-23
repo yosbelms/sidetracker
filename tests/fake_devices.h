@@ -1,5 +1,6 @@
 #pragma once
 #include "Platform.h"
+#include <functional>
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -54,6 +55,7 @@ class FakeFileSystem final : public FileSystem
     FakeTimer* timer = nullptr;
     uint32_t readDelayUs = 0;
     int readCalls = 0;
+    std::function<void()> duringRead;
     int openHandles() const
     {
         return int(std::count_if(handles.begin(), handles.end(), [](const auto& h) { return h->open; }));
@@ -119,6 +121,12 @@ class FakeFileSystem final : public FileSystem
         const size_t count = std::min({length, getFileAvailable(file), maxReadSize, size_t(INT32_MAX)});
         if (count) std::memcpy(destination, h->bytes->data() + h->position, count);
         h->position += count;
+        if (duringRead)
+        {
+            auto interrupt = std::move(duringRead);
+            duringRead = {};
+            interrupt();
+        }
         return int32_t(count);
     }
     int32_t writeFile(const void* source, size_t length, FileHandle file) override

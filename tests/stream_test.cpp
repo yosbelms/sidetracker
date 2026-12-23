@@ -119,3 +119,37 @@ TEST_F(StreamTest, SimulatedSdLatencyOccursDuringRefill)
     EXPECT_GT(testClock().timeUs, before);
     EXPECT_GT(fs.readCalls, 0);
 }
+
+TEST_F(StreamTest, AudioInterruptCanRotateBuffersDuringAnSdRead)
+{
+    std::vector<int16_t> samples(1000);
+    for (unsigned i = 0; i < samples.size(); ++i) samples[i] = int16_t(i * 31 - 15000);
+    const auto wav = makeWav(samples);
+    fs.files["sample.wav"] = wav;
+    ASSERT_TRUE(start());
+    stream.update(); // Ensure a successor is ready before simulating the interrupt.
+    std::vector<uint8_t> received;
+    uint8_t attack[20]; // First aligned read: the 44-byte WAV header leaves 20 PCM bytes.
+    ASSERT_EQ(stream.readFromStream(sizeof(attack), attack), int(sizeof(attack)));
+    received.insert(received.end(), attack, attack + sizeof(attack));
+    bool interrupted = false;
+    fs.duringRead = [&] {
+        interrupted = true;
+        uint8_t byte;
+        ASSERT_EQ(stream.readFromStream(1, &byte), 1); // Rotates writeBuffers during fillBuffer.
+        received.push_back(byte);
+    };
+    stream.update();
+    ASSERT_TRUE(interrupted);
+    for (int iteration = 0; iteration < 500 && stream.isStreamActive(); ++iteration)
+    {
+        stream.update();
+        uint8_t bytes[37];
+        const int count = stream.readFromStream(sizeof(bytes), bytes);
+        ASSERT_GE(count, 0);
+        ASSERT_LE(count, int(sizeof(bytes)));
+        received.insert(received.end(), bytes, bytes + count);
+    }
+    EXPECT_FALSE(stream.isStreamActive());
+    EXPECT_EQ(received, (std::vector<uint8_t>{wav.begin() + 44, wav.end()}));
+}

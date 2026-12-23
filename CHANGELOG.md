@@ -4,6 +4,14 @@ All notable changes to the **Polyend Tracker Community Edition (CE)** firmware a
 
 ---
 
+## SideTracker 0.0.18 — 2026-12-23
+
+- Merge Tracker CE through `24e7d40`: USB speed selection and stereo USB audio modes on Tracker+ and Mini, plus the SD preview static-burst fix on all models.
+- Migrate older multitrack USB selections automatically while preserving Perf FX Mix and legacy Performance settings.
+- Apply USB startup settings after Config loads. USB diagnostic builds remain opt-in.
+- Preserve SideTracker's audio routing, Quantum Loop, synth IDs and firmware naming.
+- Add SD-read buffer-rotation and USB configuration regression coverage; document the new USB options.
+
 ## SideTracker 0.0.17 — 2026-12-22
 
 - Add Quantum Loop to Sample Playback, immediately after Pingpong Loop: play the original attack, then sustain the region before Freeze without editing sample audio.
